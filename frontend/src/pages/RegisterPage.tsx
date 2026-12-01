@@ -3,10 +3,47 @@ import { Link } from 'react-router'
 
 function RegisterPage() {
   const [message, setMessage] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    setMessage('This form is not connected yet. Your information has not been submitted.')
+    setMessage('')
+
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    const password = String(formData.get('password') ?? '')
+    if (password !== formData.get('password-confirmation')) {
+      setMessage('Passwords do not match.')
+      return
+    }
+
+    setIsSubmitting(true)
+    try {
+      const response = await fetch('http://localhost:5050/register/user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: formData.get('email'),
+          password,
+          firstname: formData.get('firstName'),
+          lastname: formData.get('lastName'),
+          credit_card_number: formData.get('cardNumber'),
+          phone_number: formData.get('phone'),
+          address: formData.get('address'),
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error('Registration failed.')
+      }
+
+      setMessage('Your account has been created.')
+      form.reset()
+    } catch {
+      setMessage('Unable to create your account. Please try again.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -51,31 +88,10 @@ function RegisterPage() {
             />
           </label>
           <label>
-            Expiration date
-            <input
-              autoComplete="cc-exp"
-              inputMode="numeric"
-              name="cardExpiration"
-              placeholder="MM/YY"
-              required
-              type="text"
-            />
-          </label>
-          <label>
-            Security code
-            <input
-              autoComplete="cc-csc"
-              inputMode="numeric"
-              name="cardSecurityCode"
-              required
-              type="text"
-            />
-          </label>
-          <label>
             Password
             <input
               autoComplete="new-password"
-              minLength={8}
+              minLength={3}
               name="password"
               required
               type="password"
@@ -85,14 +101,14 @@ function RegisterPage() {
             Confirm password
             <input
               autoComplete="new-password"
-              minLength={8}
+              minLength={3}
               name="password-confirmation"
               required
               type="password"
             />
           </label>
-          <button className="button button-primary account-submit" type="submit">
-            Create account
+          <button className="button button-primary account-submit" disabled={isSubmitting} type="submit">
+            {isSubmitting ? 'Creating account…' : 'Create account'}
           </button>
           <p className="form-message" aria-live="polite">{message}</p>
         </form>
