@@ -1,0 +1,153 @@
+CREATE TABLE clients(
+    id INT PRIMARY KEY AUTO_INCREMENT, 
+    username VARCHAR(50), 
+    password VARCHAR(255), 
+    firstname VARCHAR(50), 
+    lastname VARCHAR(50), 
+    credit_card_number INT, 
+    phone_number VARCHAR(50),
+    address VARCHAR, 
+    signintime DATETIME,
+    PRIMARY KEY(ID) 
+);
+
+CREATE TABLE request( 
+    id INT PRIMARY KEY AUTO_INCREMENT, 
+    client_id INT,  
+    budget FLOAT, 
+    notes VARCHAR(MAX),
+    address VARCHAR(50), 
+    photos VARBINARY(MAX),
+    FOREIGN KEY(client_id) REFERENCES client(id)
+);
+
+CREATE TABLE rooms( 
+    id INT PRIMARY KEY AUTO_INCREMENT, 
+    request_id INT,  
+    room_type VARCHAR(50),
+    square_footage FLOAT 
+    material_desired_id INT,
+    material_current VARCHAR(50),
+    preference_design VARCHAR(50),
+    removal_required BOOL, 
+    FOREIGN KEY(request_id) REFERENCES request(id),
+    FOREIGN KEY (material_desired_id) REFERENCES catalog(id)
+);
+
+CREATE TABLE photos( 
+    id INT PRIMARY KEY AUTO_INCREMENT, 
+    request_id INT,  
+    photo LONGBLOB,
+    photo_number INT NOT NULL,
+    FOREIGN KEY(request_id) REFERENCES request(id)
+
+
+CONSTRAINT chk_max_5_photos CHECK (photo_number BETWEEN 1 AND 5)
+    
+CONSTRAINT uq_user_photo_slot UNIQUE (request_id, photo_number)
+);
+
+CREATE TABLE anna_request_response( 
+    id INT PRIMARY KEY AUTO_INCREMENT, 
+    request_id INT NOT NULL,
+    date DATETIME,
+    response VARCHAR(50),
+    counter_proposal_id INT,  
+    FOREIGN KEY(request_id) REFERENCES request(id)
+);
+
+CREATE TABLE anna_request_rejection_response(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    request_response_id INT,
+    reason VARCHAR(200),
+    FOREIGN KEY(request_response_id) REFERENCES anna_request_response(id)
+);
+
+CREATE TABLE quote(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    request_response_id INT,
+    material_cost FLOAT,
+    labor_cost FLOAT,
+    misc_cost FLOAT,
+    version_number INT,
+    FOREIGN KEY(request_response_id) REFERENCES anna_request_response(id)
+);
+
+CREATE TABLE client_response(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    quote_id INT,
+    accepted BOOL,
+    date DATETIME,
+    FOREIGN KEY(quote_id) REFERENCES quote(id)
+);
+
+CREATE TABLE counter_proposal(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    client_response_id INT,
+    note VARCHAR(MAX),
+    FOREIGN KEY(client_response_id) REFERENCES client_response(id)
+);
+
+CREATE TABLE line_item(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    quote_id INT,
+    note VARCHAR(50),
+    price FLOAT,
+    FOREIGN KEY(quote_id) REFERENCES quote(id)
+);
+
+CREATE TABLE line_item_type(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    line_item_id INT,
+    name VARCHAR(50),
+    default_price FLOAT,
+    FOREIGN KEY(line_item_id) REFERENCES line_item(id)
+);
+
+CREATE TABLE order(
+   id INT PRIMARY KEY AUTO_INCREMENT,
+   client_response_id INT,
+   install_date DATETIME,
+   completion_date DATETIME,
+   status VARCHAR(50),
+   FOREIGN KEY(client_response_id) REFERENCES client_response(id),
+);
+
+CREATE TABLE bill(
+   id INT PRIMARY KEY AUTO_INCREMENT,
+   order_id INT,
+   status VARCHAR(50),
+   total FLOAT
+   version_number INT,
+   FOREIGN KEY(order_id) REFERENCES order(id)
+);
+
+CREATE TABLE bill_adjustment(
+   id INT PRIMARY KEY AUTO_INCREMENT,
+   bill_id INT,
+   
+   
+);?
+
+CREATE TABLE client_bill_response(
+   id INT PRIMARY KEY AUTO_INCREMENT,
+   bill_id INT,
+   accepted BOOL,
+   FOREIGN KEY(bill_id) REFERENCES bill(id)
+);
+
+CREATE TABLE anna_bill_response(
+   id INT PRIMARY KEY AUTO_INCREMENT,
+   bill_id INT,
+   accepted BOOL,
+   FOREIGN KEY(bill_id) REFERENCES bill(id)
+);
+
+CREATE TABLE dispute(
+   id INT PRIMARY KEY AUTO_INCREMENT,
+   client_bill_response_id INT,
+   anna_response_id INT,
+   client_note VARCHAR(MAX),
+   FOREIGN KEY(client_bill_response_id) REFERENCES client_bill_response(id),
+   FOREIGN KEY(anna_response_id) REFERENCES anna_response(id)
+);
