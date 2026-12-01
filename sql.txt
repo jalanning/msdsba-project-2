@@ -4,11 +4,10 @@ CREATE TABLE clients(
     password VARCHAR(255), 
     firstname VARCHAR(50), 
     lastname VARCHAR(50), 
-    credit_card_number INT, 
+    credit_card_number VARCHAR(50), 
     phone_number VARCHAR(50),
     address VARCHAR, 
-    signintime DATETIME,
-    PRIMARY KEY(ID) 
+    signintime DATETIME
 );
 
 CREATE TABLE request( 
