@@ -20,6 +20,37 @@ CREATE TABLE request(
     photos VARBINARY(MAX),
     FOREIGN KEY(client_id) REFERENCES client(id)
 );
+CREATE TABLE floor_type(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    type_name VARCHAR(50)
+);
+
+CREATE TABLE manufacturer(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(50)
+);
+
+CREATE TABLE pricing_unit(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    unit_type VARCHAR(50)
+);
+
+CREATE TABLE catalog(
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    product_name VARCHAR(50),
+    floot_type_id INT,
+    manufacturer_id INT,
+    color VARCHAR(50),
+    pricing_unit_id INT,
+    unit_price FLOAT,
+    product_width_dimension_inches FLOAT,
+    product_length_dimension_inches FLOAT,
+    square_footage_per_unit FLOAT,
+    description VARCHAR(200),
+    FOREIGN KEY(floor_type_id) REFERENCES floor_type(id),
+    FOREIGN KEY(manufacturer_id) REFERENCES manufacturer(id),
+    FOREIGN KEY(pricing_unit_id) REFERENCES pricing_unit(id)
+);
 
 CREATE TABLE rooms( 
     id INT PRIMARY KEY AUTO_INCREMENT, 
