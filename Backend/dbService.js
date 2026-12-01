@@ -99,24 +99,5 @@ class DbService{
       console.log('updated signin')
       return true;
    }
-
-   async getAllUsers(){
-      // use await to call an asynchronous function
-      const response = await new Promise((resolve, reject) => 
-         {
-            const query = "SELECT * FROM clients;";
-            connection.query(query, 
-                  (err, results) => {
-                        if(err) reject(new Error(err.message));
-                        else resolve(results);
-                  }
-            );
-         }
-      );
-
-      // console.log("dbServices.js: search result:");
-      // console.log(response);  // for debugging to see the result of select
-      return response;
-   }     
 }
 module.exports = DbService;
