@@ -4,10 +4,12 @@ CREATE TABLE clients(
     password VARCHAR(255), 
     firstname VARCHAR(50), 
     lastname VARCHAR(50), 
-    credit_card_number VARCHAR(50), 
+    credit_card_number VARCHAR(16), 
     phone_number VARCHAR(50),
     address VARCHAR, 
-    signintime DATETIME
+    signintime DATETIME,
+    CONSTRAINT chk_credit_card_digits
+        CHECK (credit_card_number REGEXP '^[0-9]+$') 
 );
 
 CREATE TABLE request( 
