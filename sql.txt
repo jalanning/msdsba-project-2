@@ -19,6 +19,7 @@ CREATE TABLE request(
     photos VARBINARY(MAX),
     FOREIGN KEY(client_id) REFERENCES client(id)
 );
+
 CREATE TABLE floor_type(
     id INT PRIMARY KEY AUTO_INCREMENT,
     type_name VARCHAR(50)
