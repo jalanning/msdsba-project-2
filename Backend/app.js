@@ -60,18 +60,31 @@ app.post('/signin', async (request, response) => {
     
     const db = dbService.getDbServiceInstance();
     db.signInUser(username, password)
-        .then(success => {
-            if (!success) {
+        .then(client_id => {
+            if (!client_id) {
                 return response.status(401).json({success: false});
             }
 
-            const token = jwt.sign({username}, process.env.JWT_SECRET, {expiresIn: '1h'});
+            const token = jwt.sign({client_id}, process.env.JWT_SECRET, {expiresIn: '1h'});
             response.json({success: true, token});
         })
         .catch(err => {
             console.log(err);
             response.status(500).json({success: false});
         });
+});
+
+app.post('/request', requireAuth, (request, response) => {
+    console.log("app: make a request.");
+    const {budget, notes, address, installation_date, rooms = [], photos = []} = request.body;
+    const db = dbService.getDbServiceInstance();
+    db.makeRequest(request.user.client_id, budget, notes, address, installation_date, rooms, photos)
+        .then(data => response.json({data: data}))
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+    
 });
 
 

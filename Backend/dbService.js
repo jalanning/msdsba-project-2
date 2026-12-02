@@ -47,22 +47,20 @@ class DbService{
       return hashedPassword;
   }
 
-  async registerUser(username, password, firstname, lastname, credit_card_number, phone_number, address){
+  async registerUser(email, password, firstname, lastname, credit_card_number, phone_number, address){
          // get the current date and time
       const hashedPassword = await this.hashPassword(password);
       // use await to call an asynchronous function
-      const response = await new Promise((resolve, reject) => 
-            {
-               const query = "INSERT INTO clients (username, password, firstname, lastname, credit_card_number, phone_number, address, signintime) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);";
-               connection.query(query, [username, hashedPassword, firstname, lastname, credit_card_number, phone_number, address], (err, result) => {
+      const response = await new Promise((resolve, reject) => {
+               const query = "INSERT INTO clients (email, password, firstname, lastname, credit_card_number, phone_number, address, signintime) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);";
+               connection.query(query, [email, hashedPassword, firstname, lastname, credit_card_number, phone_number, address], (err, result) => {
                   if(err) reject(new Error(err.message));
                   else resolve(result.insertId);
                });
-            }
-         );
+            });
          console.log(response);
          return {
-            username: username,
+            email: email,
             password: hashedPassword,
             firstname: firstname,
             lastname: lastname,
@@ -72,10 +70,10 @@ class DbService{
          }
    }
 
-   async signInUser(username, password){
+   async signInUser(email, password){
       const rows = await new Promise((resolve, reject) => {
-         const query = "SELECT password FROM clients WHERE username = ? LIMIT 1;";
-         connection.query(query, [username], (err, results) => {
+         const query = "SELECT id,password FROM clients WHERE email = ? LIMIT 1;";
+         connection.query(query, [email], (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
          });
@@ -89,15 +87,54 @@ class DbService{
       if (!passwordMatch) return false;
 
       await new Promise((resolve, reject) => {
-         const query = "UPDATE clients SET signintime = ? WHERE username = ?;";
+         const query = "UPDATE clients SET signintime = ? WHERE email = ?;";
          const signinTime = new Date();
-         connection.query(query, [signinTime, username], (err, result) => {
+         connection.query(query, [signinTime, email], (err, result) => {
             if(err) reject(new Error(err.message));
             else resolve(result);
          });
       });
       console.log('updated signin')
-      return true;
+      return rows[0].id; // return the client_id for further use
+   }
+
+   async makeRequest(client_id, budget, notes, address, installation_date, rooms = [], photos = []){
+      const main_request = await new Promise((resolve, reject) => {
+         const query = "INSERT INTO requests (client_id, budget, notes, address, installation_date) VALUES (?, ?, ?, ?, ?);";
+         connection.query(query, [client_id, budget, notes, address, installation_date], (err, result) => {
+            if(err) reject(new Error(err.message));
+            else resolve(result);
+         });
+      });
+      console.log(main_request);
+      const request_id = main_request.insertId;
+      for (let i = 0; i < rooms.length; i++) {
+         const room = rooms[i];
+         const room_request = await new Promise((resolve, reject) => {
+            const query = "INSERT INTO rooms (request_id, room_type, square_footage, catalog_id, material_current, preference_design, removal_required) VALUES (?, ?, ?, ?, ?, ?, ?);";
+            connection.query(query, [request_id, room.room_type, room.square_footage, room.catalog_id, room.material_current, room.preference_design, room.removal_required], (err, result) => {
+               if(err) reject(new Error(err.message));
+               else resolve(result);
+            });
+         });
+         console.log(room_request);
+      }
+      console.log('Rooms inserted');
+
+      for (let i = 0; i < photos.length; i++) {
+         const photo = photos[i];
+         const photo_request = await new Promise((resolve, reject) => {
+            const query = "INSERT INTO photos (request_id, photo, photo_number) VALUES (?, ?, ?);";
+            connection.query(query, [request_id, photo, i + 1], (err, result) => {
+               if(err) reject(new Error(err.message));
+               else resolve(result);
+            });
+         });
+         console.log(photo_request);
+      }
+      console.log('Photos inserted');
+
+      return request_id;
    }
 }
 module.exports = DbService;
