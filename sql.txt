@@ -184,3 +184,186 @@ CREATE TABLE disputes(
    FOREIGN KEY(client_bill_response_id) REFERENCES client_bill_responses(id),
    FOREIGN KEY(anna_response_id) REFERENCES anna_bill_responses(id)
 );
+
+-- FLOOR TYPES
+INSERT INTO floor_types (type_name) VALUES
+('Hardwood'),
+('Laminate'),
+('Luxury Vinyl Plank'),
+('Luxury Vinyl Tile'),
+('Ceramic Tile'),
+('Porcelain Tile'),
+('Engineered Wood'),
+('Bamboo'),
+('Carpet Tile'),
+('Natural Stone');
+
+-- MANUFACTURERS
+INSERT INTO manufacturers (name) VALUES
+('Shaw Floors'),
+('Mohawk Industries'),
+('Mannington'),
+('COREtec'),
+('Armstrong Flooring'),
+('Pergo'),
+('Karndean'),
+('Tarkett'),
+('Bruce Flooring'),
+('Daltile');
+
+-- PRICING UNITS
+INSERT INTO pricing_units (unit_type) VALUES
+('Box'),
+('Case'),
+('Carton'),
+('Piece'),
+('Bundle'),
+('Roll'),
+('Square Foot'),
+('Pallet'),
+('Pack'),
+('Sheet');
+
+-- CATALOG PRODUCTS
+INSERT INTO catalog (
+    product_name,
+    floor_type_id,
+    manufacturer_id,
+    color,
+    pricing_unit_id,
+    unit_price,
+    product_width_dimension_inches,
+    product_length_dimension_inches,
+    square_footage_per_unit,
+    description
+) VALUES
+
+(
+    'Oak Elegance',
+    1,
+    1,
+    'Natural Oak',
+    1,
+    89.99,
+    5.0,
+    48.0,
+    20.5,
+    'Premium solid oak hardwood flooring with matte finish.'
+),
+
+(
+    'Mountain Maple',
+    2,
+    6,
+    'Maple',
+    2,
+    54.99,
+    7.5,
+    50.0,
+    24.0,
+    'Scratch resistant laminate suitable for residential use.'
+),
+
+(
+    'Coastal Driftwood',
+    3,
+    4,
+    'Weathered Gray',
+    3,
+    72.50,
+    7.0,
+    60.0,
+    22.3,
+    'Waterproof luxury vinyl plank with attached underlayment.'
+),
+
+(
+    'Urban Slate',
+    4,
+    7,
+    'Charcoal',
+    3,
+    68.95,
+    18.0,
+    18.0,
+    27.0,
+    'Modern luxury vinyl tile with stone appearance.'
+),
+
+(
+    'Tuscan Beige',
+    5,
+    10,
+    'Beige',
+    2,
+    44.50,
+    12.0,
+    24.0,
+    16.0,
+    'Durable ceramic tile for kitchens and bathrooms.'
+),
+
+(
+    'Arctic Marble',
+    6,
+    10,
+    'White',
+    2,
+    59.95,
+    24.0,
+    24.0,
+    18.5,
+    'Porcelain tile featuring marble-inspired visuals.'
+),
+
+(
+    'Heritage Hickory',
+    7,
+    9,
+    'Hickory Brown',
+    1,
+    95.25,
+    6.5,
+    48.0,
+    21.2,
+    'Engineered wood flooring with multi-layer construction.'
+),
+
+(
+    'Eco Bamboo Select',
+    8,
+    3,
+    'Golden Bamboo',
+    5,
+    79.99,
+    5.1,
+    72.0,
+    23.8,
+    'Sustainably sourced bamboo flooring with UV coating.'
+),
+
+(
+    'Metro Carpet Tile',
+    9,
+    8,
+    'Graphite',
+    9,
+    39.95,
+    24.0,
+    24.0,
+    40.0,
+    'Commercial-grade carpet tiles designed for offices.'
+),
+
+(
+    'Classic Travertine',
+    10,
+    5,
+    'Cream',
+    10,
+    84.50,
+    16.0,
+    16.0,
+    14.2,
+    'Natural stone flooring with authentic travertine texture.'
+);
