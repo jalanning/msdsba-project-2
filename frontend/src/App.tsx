@@ -37,7 +37,7 @@ const router = createBrowserRouter([
     element: <ClientLayout />,
     children: [
       { index: true, element: <ClientDashboardPage /> },
-      { path: 'requests/new', element: <NewRequestPage /> },
+      { path: 'requests/new', loader: catalogLoader, element: <NewRequestPage /> },
       { path: 'requests/:requestId', element: <RequestDetailPage /> },
     ],
   },
