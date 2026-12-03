@@ -259,7 +259,11 @@ function NewRequestPage() {
                       <option value="">Choose a catalog product</option>
                       {products.map((product) => (
                         <option key={product.id} value={product.id}>
-                          {product.name} — ${product.pricePerSquareFoot.toFixed(2)} / sq. ft.
+                          {product.product_name ?? 'Unnamed product'} —{' '}
+                          {product.unit_price === null
+                            ? 'Price unavailable'
+                            : `$${product.unit_price.toFixed(2)}`}
+                          {product.unit_type && ` / ${product.unit_type}`}
                         </option>
                       ))}
                     </select>

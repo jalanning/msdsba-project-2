@@ -136,5 +136,16 @@ class DbService{
 
       return request_id;
    }
+
+   async getCatalog(){
+      const rows = await new Promise((resolve, reject) => {
+         const query = "SELECT c.id, c.product_name, f.type_name, m.name, c.color, p.unit_type, c.unit_price, c.product_width_dimension_inches, c.product_length_dimension_inches, c.square_footage_per_unit, c.description FROM catalog c, pricing_units p, floor_types f, manufacturers m WHERE c.floor_type_id = f.id AND c.manufacturer_id = m.id AND c.pricing_unit_id = p.id;";
+         connection.query(query, (err, results) => {
+            if(err) reject(new Error(err.message));
+            else resolve(results);
+         });
+      });
+      return rows;
+   }
 }
 module.exports = DbService;

@@ -40,7 +40,7 @@ function requireAuth(request, response, next) {
 }
 
 
-app.post('/register/user', (request, response) => {
+app.post('/api/register/user', (request, response) => {
     console.log("app: register a client.");
     const {username, password, firstname, lastname, credit_card_number, phone_number, address} = request.body;
     const db = dbService.getDbServiceInstance();
@@ -52,7 +52,7 @@ app.post('/register/user', (request, response) => {
         });
 });
 
-app.post('/signin', async (request, response) => {
+app.post('/api/signin', async (request, response) => {
     if (!process.env.JWT_SECRET) {
         return response.status(500).json({success: false, error: 'Authentication is not configured'});
     }
@@ -74,7 +74,7 @@ app.post('/signin', async (request, response) => {
         });
 });
 
-app.post('/request', requireAuth, (request, response) => {
+app.post('/api/request', requireAuth, (request, response) => {
     console.log("app: make a request.");
     const {budget, notes, address, installation_date, rooms = [], photos = []} = request.body;
     const db = dbService.getDbServiceInstance();
@@ -86,6 +86,18 @@ app.post('/request', requireAuth, (request, response) => {
         });
     
 });
+
+app.get('/api/catalog', (request, response) => {
+    console.log("app: get catalog.");
+    const db = dbService.getDbServiceInstance();
+    db.getCatalog()
+        .then(data => response.json({data: data}))
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+
+        });
+});    
 
 
 // if we configure here directly
