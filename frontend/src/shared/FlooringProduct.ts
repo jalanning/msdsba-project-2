@@ -1,5 +1,5 @@
 export type FlooringProduct = {
-  id: string
+  id: number
   name: string
   pricePerSquareFoot: number
   size?: {
