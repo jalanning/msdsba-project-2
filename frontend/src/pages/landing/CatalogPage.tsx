@@ -1,5 +1,5 @@
 import { useLoaderData } from 'react-router'
-import { catalogLoader } from '../loaders/catalogLoader'
+import { catalogLoader } from '../../loaders/catalogLoader'
 
 function CatalogPage() {
   const products = useLoaderData<typeof catalogLoader>()
