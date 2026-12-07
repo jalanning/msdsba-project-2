@@ -76,7 +76,7 @@ function NewRequestPage() {
 
     setIsSubmitting(true)
     try {
-      const response = await fetch('http://localhost:5050/request', {
+      const response = await fetch('http://localhost:5050/api/request', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,

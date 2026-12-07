@@ -12,7 +12,7 @@ function LoginPage() {
     const formData = new FormData(event.currentTarget)
     setIsSubmitting(true)
     try {
-      const response = await fetch('http://localhost:5050/signin', {
+      const response = await fetch('http://localhost:5050/api/signin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

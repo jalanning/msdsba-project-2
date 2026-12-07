@@ -147,5 +147,16 @@ class DbService{
       });
       return rows;
    }
+
+   async getRequests(){
+      const rows = await new Promise((resolve, reject) => {
+         const query = "SELECT r.id, c.firstname AS first_name, c.lastname AS last_name, r.budget, r.notes, r.address, r.installation_date FROM requests r JOIN clients c ON r.client_id = c.id ORDER BY r.installation_date ASC, r.id DESC;";
+         connection.query(query, (err, results) => {
+            if(err) reject(new Error(err.message));
+            else resolve(results);
+         });
+      });
+      return rows;
+   }
 }
 module.exports = DbService;

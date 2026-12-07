@@ -99,6 +99,16 @@ app.get('/api/catalog', (request, response) => {
         });
 });    
 
+app.get('/api/requests', requireAuth, (request, response) => {
+    console.log("app: get requests.");
+    const db = dbService.getDbServiceInstance();
+    db.getRequests()
+        .then(data => response.json({data: data}))
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
 
 // if we configure here directly
 app.listen(5050, 

@@ -8,6 +8,7 @@ import RegisterPage from './pages/landing/RegisterPage'
 import WelcomePage from './pages/landing/WelcomePage'
 import SiteLayout from './components/SiteLayout'
 import { catalogLoader } from './loaders/catalogLoader'
+import { requestsLoader } from './loaders/requestsLoader'
 import { requireAnna, requireClient } from './loaders/appAuthLoaders'
 import ClientLayout from './components/ClientLayout'
 import AnnaLayout from './components/AnnaLayout'
@@ -47,7 +48,7 @@ const router = createBrowserRouter([
     element: <AnnaLayout />,
     children: [
       { index: true, element: <AnnaDashboardPage /> },
-      { path: 'requests', element: <AnnaRequestsPage /> },
+      { path: 'requests', loader: requestsLoader, element: <AnnaRequestsPage /> },
       { path: 'requests/:requestId', element: <AnnaRequestDetailPage /> },
     ],
   },
