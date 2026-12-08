@@ -6,6 +6,7 @@ function ClientLayout() {
       title="Client account"
       links={[
         { to: '/app', label: 'Dashboard' },
+        { to: '/app/orders', label: 'Orders' },
         { to: '/app/requests/new', label: 'Request work' },
       ]}
     />

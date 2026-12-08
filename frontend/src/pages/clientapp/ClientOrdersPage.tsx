@@ -1,0 +1,72 @@
+import { Link, useLoaderData } from 'react-router'
+import WorkspacePage from '../../components/WorkspacePage'
+import { clientOrdersLoader, type OrderStatus } from '../../loaders/ordersLoader'
+import { getMaterialWasteCost, getQuoteTotal } from '../../shared/quotePricing'
+
+const currency = new Intl.NumberFormat(undefined, {
+  style: 'currency',
+  currency: 'USD',
+})
+
+const orderStatusLabels: Record<OrderStatus, string> = {
+  scheduled: 'Scheduled',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+}
+
+function formatDate(value: string | null): string {
+  return value ? new Date(`${value}T00:00:00`).toLocaleDateString() : 'Not set'
+}
+
+function ClientOrdersPage() {
+  const orders = useLoaderData<typeof clientOrdersLoader>()
+
+  return (
+    <WorkspacePage
+      eyebrow="Client account"
+      title="Your orders"
+      description="Track accepted quotes and installation progress."
+    >
+      {orders.length === 0 ? (
+        <p>You don't have any orders yet. An order appears here after you accept a quote.</p>
+      ) : (
+        <ul className="catalog-grid">
+          {orders.map((order) => (
+            <li className="catalog-card" key={order.id}>
+              <h2>Order #{order.id}</h2>
+              <p>
+                Status: <strong className={`request-status request-status-${order.status}`}>
+                  {orderStatusLabels[order.status]}
+                </strong>
+              </p>
+              <p>Installation date: {formatDate(order.install_date)}</p>
+              <p>Completion date: {formatDate(order.completion_date)}</p>
+              <p>
+                Accepted quote v{order.quote.version_number} total:{' '}
+                {currency.format(getQuoteTotal(order.quote))}
+              </p>
+              <p>Materials before waste: {currency.format(Number(order.quote.material_cost))}</p>
+              <p>Material waste: {currency.format(getMaterialWasteCost(order.quote))}</p>
+              <p>Removal: {currency.format(Number(order.quote.removal_cost))}</p>
+              <p>Labor: {currency.format(Number(order.quote.labor_cost))}</p>
+              {Number(order.quote.misc_cost) !== 0 && (
+                <p>Miscellaneous/add-on amount: {currency.format(Number(order.quote.misc_cost))}</p>
+              )}
+              {order.quote.line_items.map((item) => (
+                <p key={item.id}>
+                  {item.note || 'Unlabeled item'}: {currency.format(Number(item.price))}
+                </p>
+              ))}
+              <p>Address: {order.address}</p>
+              <p>
+                <Link to={`/app/requests/${order.request_id}`}>View request and quote history</Link>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </WorkspacePage>
+  )
+}
+
+export default ClientOrdersPage

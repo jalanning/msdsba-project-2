@@ -1,12 +1,43 @@
 import { useState, type SubmitEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 function AdminLoginPage() {
   const [message, setMessage] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const navigate = useNavigate()
 
-  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    setMessage('This form is not connected yet. Your information has not been submitted.')
+    setMessage('')
+
+    const formData = new FormData(event.currentTarget)
+    setIsSubmitting(true)
+    try {
+      const response = await fetch('http://localhost:5050/api/admin/signin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: formData.get('email'),
+          password: formData.get('password'),
+        }),
+      })
+      const result: { success?: boolean; token?: string; error?: string } = await response.json()
+
+      if (response.status === 401) {
+        setMessage('Email or password is incorrect.')
+        return
+      }
+      if (!response.ok || !result.success || !result.token) {
+        throw new Error(result.error || 'Admin sign in failed.')
+      }
+
+      sessionStorage.setItem('annaAuthToken', result.token)
+      navigate('/admin', { replace: true })
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to sign in. Please try again.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -34,8 +65,8 @@ function AdminLoginPage() {
               type="password"
             />
           </label>
-          <button className="button button-primary account-submit" type="submit">
-            Log in
+          <button className="button button-primary account-submit" disabled={isSubmitting} type="submit">
+            {isSubmitting ? 'Logging in…' : 'Log in'}
           </button>
           <p className="form-message" aria-live="polite">{message}</p>
         </form>

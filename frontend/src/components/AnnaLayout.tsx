@@ -7,6 +7,7 @@ function AnnaLayout() {
       links={[
         { to: '/admin', label: 'Dashboard' },
         { to: '/admin/requests', label: 'Client requests' },
+        { to: '/admin/orders', label: 'Orders' },
       ]}
     />
   )

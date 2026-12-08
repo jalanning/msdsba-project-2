@@ -8,7 +8,10 @@ function AnnaDashboardPage() {
       title="Welcome, Anna"
       description="Your work queue and recent activity will appear here."
     >
-      <p><Link className="button button-primary" to="/admin/requests">View client requests</Link></p>
+      <p className="actions">
+        <Link className="button button-primary" to="/admin/requests">View client requests</Link>
+        <Link className="button button-secondary" to="/admin/orders">Manage orders</Link>
+      </p>
     </WorkspacePage>
   )
 }

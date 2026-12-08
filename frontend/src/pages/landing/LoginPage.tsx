@@ -1,9 +1,10 @@
 import { useState, type SubmitEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 function LoginPage() {
   const [message, setMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const navigate = useNavigate()
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -32,7 +33,7 @@ function LoginPage() {
       }
 
       sessionStorage.setItem('authToken', result.token)
-      setMessage('You are now logged in.')
+      navigate('/app', { replace: true })
     } catch {
       setMessage('Unable to log in. Please try again.')
     } finally {

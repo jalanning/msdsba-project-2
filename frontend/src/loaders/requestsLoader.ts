@@ -1,4 +1,5 @@
 import { redirect } from 'react-router'
+import type { RequestStatus } from './requestDetailLoader'
 
 export type ClientRequest = {
   id: number
@@ -8,6 +9,7 @@ export type ClientRequest = {
   notes: string | null
   address: string
   installation_date: string
+  status: RequestStatus
 }
 
 export async function requestsLoader(): Promise<ClientRequest[]> {

@@ -9,6 +9,10 @@ import WelcomePage from './pages/landing/WelcomePage'
 import SiteLayout from './components/SiteLayout'
 import { catalogLoader } from './loaders/catalogLoader'
 import { requestsLoader } from './loaders/requestsLoader'
+import { requestDetailLoader } from './loaders/requestDetailLoader'
+import { clientRequestsLoader } from './loaders/clientRequestsLoader'
+import { clientRequestDetailLoader } from './loaders/clientRequestDetailLoader'
+import { adminOrdersLoader, clientOrdersLoader } from './loaders/ordersLoader'
 import { requireAnna, requireClient } from './loaders/appAuthLoaders'
 import ClientLayout from './components/ClientLayout'
 import AnnaLayout from './components/AnnaLayout'
@@ -16,8 +20,10 @@ import AnnaDashboardPage from './pages/annaapp/AnnaDashboardPage'
 import AnnaRequestDetailPage from './pages/annaapp/AnnaRequestDetailPage'
 import AnnaRequestsPage from './pages/annaapp/AnnaRequestsPage'
 import ClientDashboardPage from './pages/clientapp/ClientDashboardPage'
+import ClientOrdersPage from './pages/clientapp/ClientOrdersPage'
 import NewRequestPage from './pages/clientapp/NewRequestPage'
 import RequestDetailPage from './pages/clientapp/RequestDetailPage'
+import AnnaOrdersPage from './pages/annaapp/AnnaOrdersPage'
 
 const router = createBrowserRouter([
   {
@@ -37,9 +43,10 @@ const router = createBrowserRouter([
     loader: requireClient,
     element: <ClientLayout />,
     children: [
-      { index: true, element: <ClientDashboardPage /> },
+      { index: true, loader: clientRequestsLoader, element: <ClientDashboardPage /> },
+      { path: 'orders', loader: clientOrdersLoader, element: <ClientOrdersPage /> },
       { path: 'requests/new', loader: catalogLoader, element: <NewRequestPage /> },
-      { path: 'requests/:requestId', element: <RequestDetailPage /> },
+      { path: 'requests/:requestId', loader: clientRequestDetailLoader, element: <RequestDetailPage /> },
     ],
   },
   {
@@ -49,7 +56,8 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <AnnaDashboardPage /> },
       { path: 'requests', loader: requestsLoader, element: <AnnaRequestsPage /> },
-      { path: 'requests/:requestId', element: <AnnaRequestDetailPage /> },
+      { path: 'orders', loader: adminOrdersLoader, element: <AnnaOrdersPage /> },
+      { path: 'requests/:requestId', loader: requestDetailLoader, element: <AnnaRequestDetailPage /> },
     ],
   },
 ])

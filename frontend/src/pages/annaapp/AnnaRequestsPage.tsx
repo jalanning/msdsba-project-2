@@ -1,6 +1,16 @@
-import { useLoaderData } from 'react-router'
+import { Link, useLoaderData } from 'react-router'
 import WorkspacePage from '../../components/WorkspacePage'
 import { requestsLoader } from '../../loaders/requestsLoader'
+import type { RequestStatus } from '../../loaders/requestDetailLoader'
+
+const requestStatusLabels: Record<RequestStatus, string> = {
+  pending: 'Pending review',
+  rejected: 'Rejected',
+  awaiting_client: 'Awaiting client response',
+  awaiting_anna: 'Counter-proposal received',
+  accepted: 'Accepted',
+  declined: 'Declined',
+}
 
 function AnnaRequestsPage() {
   const requests = useLoaderData<typeof requestsLoader>()
@@ -17,7 +27,16 @@ function AnnaRequestsPage() {
         <ul className="catalog-grid">
           {requests.map((request) => (
             <li className="catalog-card" key={request.id}>
-              <h2>{request.first_name} {request.last_name}</h2>
+              <h2>
+                <Link to={`/admin/requests/${request.id}`}>
+                  {request.first_name} {request.last_name}
+                </Link>
+              </h2>
+              <p>
+                Status: <strong className={`request-status request-status-${request.status}`}>
+                  {requestStatusLabels[request.status]}
+                </strong>
+              </p>
               <p>Budget: ${request.budget.toLocaleString()}</p>
               <p>Address: {request.address}</p>
               <p>

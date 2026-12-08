@@ -83,9 +83,9 @@ CONSTRAINT uq_user_photo_slot UNIQUE (request_id, photo_number)
 CREATE TABLE anna_request_responses( 
     id INT PRIMARY KEY AUTO_INCREMENT, 
     request_id INT NOT NULL,
-    date DATETIME,
-    response VARCHAR(50),
-    counter_proposal_id INT,  
+    date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    response ENUM('quoted', 'rejected') NOT NULL,
+    counter_proposal_id INT UNIQUE,
     FOREIGN KEY(request_id) REFERENCES requests(id)
 );
 
@@ -98,34 +98,66 @@ CREATE TABLE anna_request_rejection_responses(
 
 CREATE TABLE quotes(
     id INT PRIMARY KEY AUTO_INCREMENT,
-    request_response_id INT,
-    material_cost FLOAT,
-    labor_cost FLOAT,
-    misc_cost FLOAT,
-    version_number INT,
+    request_response_id INT NOT NULL UNIQUE,
+    material_cost DECIMAL(10,2) NOT NULL,
+    -- Nullable to preserve unknown quantities on legacy quotes.
+    material_quantity_sqft DECIMAL(10,2),
+    material_waste_percentage DECIMAL(5,2) NOT NULL DEFAULT 0,
+    removal_quantity_sqft DECIMAL(10,2) NOT NULL DEFAULT 0,
+    removal_cost DECIMAL(10,2) NOT NULL DEFAULT 0,
+    -- Legacy quotes have no reliable quote-specific installation date.
+    installation_date DATE,
+    labor_cost DECIMAL(10,2) NOT NULL,
+    misc_cost DECIMAL(10,2) NOT NULL,
+    version_number INT NOT NULL,
+    CONSTRAINT chk_quotes_material_waste_percentage
+        CHECK (material_waste_percentage BETWEEN 0 AND 100),
+    CONSTRAINT chk_quotes_removal_quantity
+        CHECK (removal_quantity_sqft >= 0),
+    CONSTRAINT chk_quotes_removal_rate
+        CHECK (removal_cost = removal_quantity_sqft * 15.00),
+    CONSTRAINT chk_quotes_material_quantity
+        CHECK (material_quantity_sqft IS NULL OR material_quantity_sqft > 0),
     FOREIGN KEY(request_response_id) REFERENCES anna_request_responses(id)
 );
 
 CREATE TABLE client_responses(
     id INT PRIMARY KEY AUTO_INCREMENT,
-    quote_id INT,
-    accepted BOOL,
-    date DATETIME,
+    quote_id INT NOT NULL UNIQUE,
+    response ENUM('accepted', 'countered', 'declined') NOT NULL,
+    date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(quote_id) REFERENCES quotes(id)
 );
 
 CREATE TABLE counter_proposals(
     id INT PRIMARY KEY AUTO_INCREMENT,
-    client_response_id INT,
+    client_response_id INT NOT NULL UNIQUE,
     note TEXT,
+    material_cost DECIMAL(10,2),
+    material_quantity_sqft DECIMAL(10,2),
+    removal_quantity_sqft DECIMAL(10,2),
+    installation_date DATE,
+    labor_cost DECIMAL(10,2),
+    misc_cost DECIMAL(10,2),
+    date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_counter_proposals_material_quantity
+        CHECK (material_quantity_sqft IS NULL OR material_quantity_sqft > 0),
+    CONSTRAINT chk_counter_proposals_removal_quantity
+        CHECK (removal_quantity_sqft IS NULL OR removal_quantity_sqft >= 0),
     FOREIGN KEY(client_response_id) REFERENCES client_responses(id)
 );
 
+ALTER TABLE anna_request_responses
+    ADD CONSTRAINT fk_anna_response_counter_proposal
+    FOREIGN KEY(counter_proposal_id) REFERENCES counter_proposals(id);
+
+-- Quote add-ons use one row per labeled charge; discount prices are negative.
+-- New itemized quotes keep quotes.misc_cost at zero to avoid double counting.
 CREATE TABLE line_items(
     id INT PRIMARY KEY AUTO_INCREMENT,
     quote_id INT,
     note VARCHAR(50),
-    price FLOAT,
+    price DECIMAL(10,2),
     FOREIGN KEY(quote_id) REFERENCES quotes(id)
 );
 
@@ -133,16 +165,17 @@ CREATE TABLE line_item_types(
     id INT PRIMARY KEY AUTO_INCREMENT,
     line_item_id INT,
     name VARCHAR(50),
-    default_price FLOAT,
+    default_price DECIMAL(10,2),
     FOREIGN KEY(line_item_id) REFERENCES line_items(id)
 );
 
+-- Order status transitions are validated by the application.
 CREATE TABLE orders(
    id INT PRIMARY KEY AUTO_INCREMENT,
    client_response_id INT,
    install_date DATETIME,
    completion_date DATETIME,
-   status VARCHAR(50),
+   status VARCHAR(50) NOT NULL DEFAULT 'scheduled',
    FOREIGN KEY(client_response_id) REFERENCES client_responses(id)
 );
 
@@ -150,7 +183,7 @@ CREATE TABLE bills(
    id INT PRIMARY KEY AUTO_INCREMENT,
    order_id INT,
    status VARCHAR(50),
-   total FLOAT,
+   total DECIMAL(10,2),
    version_number INT,
    FOREIGN KEY(order_id) REFERENCES orders(id)
 );
@@ -158,9 +191,8 @@ CREATE TABLE bills(
 CREATE TABLE bill_adjustments(
    id INT PRIMARY KEY AUTO_INCREMENT,
    bill_id INT,
-   
-   
-);?
+   FOREIGN KEY(bill_id) REFERENCES bills(id)
+);
 
 CREATE TABLE client_bill_responses(
    id INT PRIMARY KEY AUTO_INCREMENT,
@@ -172,7 +204,7 @@ CREATE TABLE client_bill_responses(
 CREATE TABLE anna_bill_responses(
    id INT PRIMARY KEY AUTO_INCREMENT,
    bill_id INT,
-   accepted BOOL,
+   accepted BOOLEAN,
    FOREIGN KEY(bill_id) REFERENCES bills(id)
 );
 
