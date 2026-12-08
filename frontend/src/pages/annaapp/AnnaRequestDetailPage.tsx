@@ -1,5 +1,6 @@
 import { useState, type SubmitEvent } from 'react'
 import { Link, useLoaderData, useRevalidator } from 'react-router'
+import RequestPhotoGallery from '../../components/RequestPhotoGallery'
 import WorkspacePage from '../../components/WorkspacePage'
 import { requestDetailLoader, type RequestDetailRoom } from '../../loaders/requestDetailLoader'
 import { getMaterialWasteCost, getQuoteAdditionalChargesTotal, getQuoteTotal } from '../../shared/quotePricing'
@@ -99,7 +100,7 @@ function getLaborSuggestion(rooms: RequestDetailRoom[]): number | null {
 }
 
 function AnnaRequestDetailPage() {
-  const { request, rooms, rejection, quote, quoteHistory, counterProposal, status } =
+  const { request, rooms, photos, rejection, quote, quoteHistory, counterProposal, status } =
     useLoaderData<typeof requestDetailLoader>()
   const suggestedMaterialCost = getMaterialSuggestion(rooms)
   const suggestedMaterialQuantity = getAreaSuggestion(rooms, true)
@@ -288,6 +289,8 @@ function AnnaRequestDetailPage() {
         </p>
         {request.notes && <p>Notes: {request.notes}</p>}
       </section>
+
+      <RequestPhotoGallery photos={photos} />
 
       <section aria-label="Requested rooms">
         <h2>Rooms</h2>

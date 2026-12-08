@@ -1,5 +1,6 @@
 import { useState, type SubmitEvent } from 'react'
 import { Link, useLoaderData, useRevalidator } from 'react-router'
+import RequestPhotoGallery from '../../components/RequestPhotoGallery'
 import WorkspacePage from '../../components/WorkspacePage'
 import { clientRequestDetailLoader } from '../../loaders/clientRequestDetailLoader'
 import type { RequestStatus } from '../../loaders/requestDetailLoader'
@@ -31,7 +32,7 @@ const currency = new Intl.NumberFormat(undefined, {
 })
 
 function RequestDetailPage() {
-  const { request, rooms, rejection, quote, quoteHistory, status } =
+  const { request, rooms, photos, rejection, quote, quoteHistory, status } =
     useLoaderData<typeof clientRequestDetailLoader>()
   const revalidator = useRevalidator()
   const [message, setMessage] = useState('')
@@ -355,6 +356,7 @@ function RequestDetailPage() {
         </p>
         {request.notes && <p>Notes: {request.notes}</p>}
       </section>
+      <RequestPhotoGallery photos={photos} />
       <section aria-label="Requested rooms">
         <h2>Rooms</h2>
         {rooms.length === 0 ? (

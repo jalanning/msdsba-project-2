@@ -8,6 +8,7 @@ function AnnaLayout() {
         { to: '/admin', label: 'Dashboard' },
         { to: '/admin/requests', label: 'Client requests' },
         { to: '/admin/orders', label: 'Orders' },
+        { to: '/admin/billing', label: 'Billing' },
       ]}
     />
   )

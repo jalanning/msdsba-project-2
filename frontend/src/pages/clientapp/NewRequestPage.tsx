@@ -1,6 +1,10 @@
-import { useRef, useState, type SubmitEvent } from 'react'
+import { useRef, useState, type ChangeEvent, type SubmitEvent } from 'react'
 import { Link, useLoaderData } from 'react-router'
 import { catalogLoader } from '../../loaders/catalogLoader'
+
+const MAX_PHOTOS = 5
+const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024
+const SUPPORTED_PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
 
 type RoomDraft = {
   id: number
@@ -30,10 +34,26 @@ function createRoom(id: number): RoomDraft {
   }
 }
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result)
+      } else {
+        reject(new Error(`Unable to read ${file.name}.`))
+      }
+    }
+    reader.onerror = () => reject(reader.error || new Error(`Unable to read ${file.name}.`))
+    reader.readAsDataURL(file)
+  })
+}
+
 function NewRequestPage() {
   const products = useLoaderData<typeof catalogLoader>()
   const nextRoomId = useRef(2)
   const [rooms, setRooms] = useState<RoomDraft[]>([createRoom(1)])
+  const [selectedPhotos, setSelectedPhotos] = useState<File[]>([])
   const [message, setMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -49,6 +69,29 @@ function NewRequestPage() {
 
   function removeRoom(id: number) {
     setRooms((currentRooms) => currentRooms.filter((room) => room.id !== id))
+  }
+
+  function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+
+    if (files.length > MAX_PHOTOS) {
+      setMessage(`Choose no more than ${MAX_PHOTOS} photos.`)
+      return
+    }
+    const invalidFile = files.find((file) => (
+      !SUPPORTED_PHOTO_TYPES.has(file.type)
+      || file.size === 0
+      || file.size > MAX_PHOTO_SIZE_BYTES
+    ))
+    if (invalidFile) {
+      setMessage('Photos must be non-empty JPEG, PNG, GIF, or WebP images no larger than 5 MB each.')
+      return
+    }
+
+    setSelectedPhotos(files)
+    setMessage('')
   }
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -76,6 +119,7 @@ function NewRequestPage() {
 
     setIsSubmitting(true)
     try {
+      const photoData = await Promise.all(selectedPhotos.map(readFileAsDataUrl))
       const response = await fetch('http://localhost:5050/api/request', {
         method: 'POST',
         headers: {
@@ -88,6 +132,7 @@ function NewRequestPage() {
           budget: Number(formData.get('budget')),
           notes: formData.get('notes'),
           rooms: requestRooms,
+          photos: photoData,
         }),
       })
       const result: { data?: number; error?: string } = await response.json()
@@ -98,6 +143,7 @@ function NewRequestPage() {
 
       setMessage('Your flooring request has been submitted. We\'ll be in touch soon.')
       setRooms([createRoom(nextRoomId.current++)])
+      setSelectedPhotos([])
       form.reset()
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to submit your request. Please try again.')
@@ -323,6 +369,44 @@ function NewRequestPage() {
             Notes <span className="request-optional">(optional)</span>
             <textarea maxLength={400} name="notes" rows={4} />
           </label>
+        </section>
+
+        <section className="request-section" aria-labelledby="photos-heading">
+          <div className="request-section-heading">
+            <span className="request-step" aria-hidden="true">04</span>
+            <div>
+              <h2 id="photos-heading">Project photos</h2>
+              <p>Show us the rooms or existing flooring to help us understand your project.</p>
+            </div>
+          </div>
+          <label className="request-field">
+            Add photos <span className="request-optional">(optional)</span>
+            <input
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              multiple
+              onChange={handlePhotoChange}
+              type="file"
+            />
+          </label>
+          <p className="request-photo-help">
+            Choose up to {MAX_PHOTOS} JPEG, PNG, GIF, or WebP images, up to 5 MB each.
+          </p>
+          {selectedPhotos.length > 0 && (
+            <ul className="request-photo-files">
+              {selectedPhotos.map((photo, index) => (
+                <li key={`${photo.name}-${photo.lastModified}-${index}`}>
+                  <span>{photo.name} ({(photo.size / (1024 * 1024)).toFixed(2)} MB)</span>
+                  <button
+                    className="request-remove"
+                    onClick={() => setSelectedPhotos((current) => current.filter((_, photoIndex) => photoIndex !== index))}
+                    type="button"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <div className="request-submit-row">

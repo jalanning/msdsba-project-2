@@ -11,14 +11,16 @@ dotenv.config()
 const app = express();
 
 const dbService = require('./dbService');
+const {decodePhotoDataUrl, MAX_REQUEST_PHOTOS} = require('./photoUtils');
 const REMOVAL_RATE_PER_SQUARE_FOOT = 15;
 const MATERIAL_WASTE_PERCENTAGE = 10;
 const MAX_QUOTE_AMOUNT = 99999999.99;
+const MAX_BILL_AMOUNT = 99999999.99;
 const ORDER_STATUSES = new Set(['scheduled', 'completed', 'cancelled']);
 
 
 app.use(cors());
-app.use(express.json())
+app.use(express.json({limit: '36mb'}))
 app.use(express.urlencoded({extended: false}));
 
 function requireAuth(request, response, next) {
@@ -74,7 +76,7 @@ app.post('/api/register/user', (request, response) => {
     const {username, password, firstname, lastname, credit_card_number, phone_number, address} = request.body;
     const db = dbService.getDbServiceInstance();
     db.registerUser(username, password, firstname, lastname, credit_card_number, phone_number, address)
-        .then(data => response.json({data: data}))
+        .then(data => response.json({data: {id: data.id}}))
         .catch(err => {
             console.log(err);
             response.status(500).json({error: 'Internal server error'});
@@ -132,7 +134,21 @@ app.post('/api/admin/signin', async (request, response) => {
 
 app.post('/api/request', requireAuth, (request, response) => {
     console.log("app: make a request.");
-    const {budget, notes, address, installation_date, rooms = [], photos = []} = request.body;
+    const {budget, notes, address, installation_date, rooms = [], photos: photoData = []} = request.body;
+    if (!Array.isArray(photoData)) {
+        return response.status(400).json({error: 'Photos must be provided as a list of images'});
+    }
+    if (photoData.length > MAX_REQUEST_PHOTOS) {
+        return response.status(400).json({error: `A request can include at most ${MAX_REQUEST_PHOTOS} photos`});
+    }
+
+    const parsedPhotos = photoData.map(decodePhotoDataUrl);
+    const invalidPhoto = parsedPhotos.find(photo => photo.error);
+    if (invalidPhoto) {
+        return response.status(400).json({error: invalidPhoto.error});
+    }
+    const photos = parsedPhotos.map(photo => photo.photo);
+
     const db = dbService.getDbServiceInstance();
     db.makeRequest(request.user.client_id, budget, notes, address, installation_date, rooms, photos)
         .then(data => response.json({data: data}))
@@ -196,6 +212,99 @@ app.get('/api/orders', requireAuth, requireAdmin, (request, response) => {
         });
 });
 
+app.get('/api/bills', requireAuth, requireAdmin, (request, response) => {
+    const db = dbService.getDbServiceInstance();
+    db.getBills()
+        .then(data => response.json({data}))
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
+
+app.post('/api/orders/:orderId/bills', requireAuth, requireAdmin, (request, response) => {
+    const orderId = Number(request.params.orderId);
+    if (!Number.isSafeInteger(orderId) || orderId < 1) {
+        return response.status(400).json({error: 'Invalid order ID'});
+    }
+
+    const db = dbService.getDbServiceInstance();
+    db.createBill(orderId)
+        .then(data => {
+            if (!data) {
+                return response.status(404).json({error: 'Accepted order not found'});
+            }
+            if (data.conflict === 'order_not_completed') {
+                return response.status(409).json({error: 'A bill can only be issued after the order is completed'});
+            }
+            if (data.conflict === 'bill_already_exists') {
+                return response.status(409).json({error: 'This order already has a bill'});
+            }
+            response.status(201).json({data});
+        })
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
+
+app.post('/api/bills/:billId/respond', requireAuth, requireAdmin, (request, response) => {
+    const billId = Number(request.params.billId);
+    if (!Number.isSafeInteger(billId) || billId < 1) {
+        return response.status(400).json({error: 'Invalid bill ID'});
+    }
+
+    const body = request.body || {};
+    const responseType = body.response_type;
+    if (!['explanation', 'charge', 'discount', 'credit'].includes(responseType)) {
+        return response.status(400).json({error: 'Response must be an explanation, charge, discount, or credit'});
+    }
+    const note = typeof body.note === 'string' ? body.note.trim() : '';
+    if (!note || note.length > 2000) {
+        return response.status(400).json({error: 'A response note of 1 to 2000 characters is required'});
+    }
+
+    let adjustment = null;
+    if (responseType !== 'explanation') {
+        const description = typeof body.description === 'string' ? body.description.trim() : '';
+        const amount = body.amount;
+        if (!description || description.length > 255) {
+            return response.status(400).json({error: 'An adjustment description of 1 to 255 characters is required'});
+        }
+        if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > MAX_BILL_AMOUNT
+            || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) {
+            return response.status(400).json({error: 'Adjustment amount must be positive and no more than 99,999,999.99'});
+        }
+        if (responseType === 'charge' && body.client_approved !== true) {
+            return response.status(400).json({error: 'Confirm that the client approved this additional charge'});
+        }
+        adjustment = {
+            description,
+            amount,
+            client_approved: responseType === 'charge' && body.client_approved === true
+        };
+    }
+
+    const db = dbService.getDbServiceInstance();
+    db.respondToBill(billId, responseType, note, adjustment)
+        .then(data => {
+            if (!data) {
+                return response.status(404).json({error: 'Bill not found'});
+            }
+            if (data.conflict === 'bill_not_editable') {
+                return response.status(409).json({error: 'Paid or superseded bills cannot be changed'});
+            }
+            if (data.conflict === 'invalid_adjustment_total') {
+                return response.status(400).json({error: 'Adjustment would make the bill total invalid'});
+            }
+            response.json({data});
+        })
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
+
 app.patch('/api/orders/:orderId/status', requireAuth, requireAdmin, (request, response) => {
     const orderId = Number(request.params.orderId);
     if (!Number.isSafeInteger(orderId) || orderId < 1) {
@@ -238,6 +347,69 @@ app.get('/api/client/orders', requireAuth, requireClient, (request, response) =>
     const db = dbService.getDbServiceInstance();
     db.getOrders(request.user.client_id)
         .then(data => response.json({data}))
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
+
+app.get('/api/client/bills', requireAuth, requireClient, (request, response) => {
+    const db = dbService.getDbServiceInstance();
+    db.getBills(request.user.client_id)
+        .then(data => response.json({data}))
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
+
+app.post('/api/client/bills/:billId/disputes', requireAuth, requireClient, (request, response) => {
+    const billId = Number(request.params.billId);
+    if (!Number.isSafeInteger(billId) || billId < 1) {
+        return response.status(400).json({error: 'Invalid bill ID'});
+    }
+    const note = request.body && typeof request.body.note === 'string' ? request.body.note.trim() : '';
+    if (!note || note.length > 2000) {
+        return response.status(400).json({error: 'A dispute note of 1 to 2000 characters is required'});
+    }
+
+    const db = dbService.getDbServiceInstance();
+    db.disputeBill(billId, request.user.client_id, note)
+        .then(data => {
+            if (!data) {
+                return response.status(404).json({error: 'Bill not found'});
+            }
+            if (data.conflict === 'bill_not_disputable') {
+                return response.status(409).json({error: 'Only an issued bill can be disputed'});
+            }
+            response.status(201).json({data});
+        })
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
+
+app.post('/api/client/bills/:billId/pay', requireAuth, requireClient, (request, response) => {
+    const billId = Number(request.params.billId);
+    if (!Number.isSafeInteger(billId) || billId < 1) {
+        return response.status(400).json({error: 'Invalid bill ID'});
+    }
+
+    const db = dbService.getDbServiceInstance();
+    db.payBill(billId, request.user.client_id)
+        .then(data => {
+            if (!data) {
+                return response.status(404).json({error: 'Bill not found'});
+            }
+            if (data.conflict === 'bill_not_payable') {
+                return response.status(409).json({error: 'Only an issued bill can be paid'});
+            }
+            if (data.conflict === 'saved_card_missing') {
+                return response.status(409).json({error: 'No saved card is available for this account'});
+            }
+            response.json({data});
+        })
         .catch(err => {
             console.log(err);
             response.status(500).json({error: 'Internal server error'});

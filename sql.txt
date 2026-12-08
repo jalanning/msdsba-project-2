@@ -181,40 +181,70 @@ CREATE TABLE orders(
 
 CREATE TABLE bills(
    id INT PRIMARY KEY AUTO_INCREMENT,
-   order_id INT,
-   status VARCHAR(50),
-   total DECIMAL(10,2),
-   version_number INT,
+   order_id INT NOT NULL,
+   status ENUM('issued', 'disputed', 'paid', 'superseded') NOT NULL DEFAULT 'issued',
+   total DECIMAL(10,2) NOT NULL,
+   version_number INT NOT NULL,
+   issued_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+   due_date DATE NOT NULL,
+   CONSTRAINT uq_bills_order_version UNIQUE (order_id, version_number),
+   CONSTRAINT chk_bills_total CHECK (total >= 0),
    FOREIGN KEY(order_id) REFERENCES orders(id)
 );
 
 CREATE TABLE bill_adjustments(
    id INT PRIMARY KEY AUTO_INCREMENT,
-   bill_id INT,
+   bill_id INT NOT NULL,
+   description VARCHAR(255) NOT NULL,
+   adjustment_type ENUM('base', 'charge', 'discount', 'credit') NOT NULL,
+   amount DECIMAL(10,2) NOT NULL,
+   client_approved BOOLEAN NOT NULL DEFAULT FALSE,
+   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+   CONSTRAINT chk_bill_adjustments_amount CHECK (
+      (adjustment_type IN ('discount', 'credit') AND amount <= 0)
+      OR (adjustment_type IN ('base', 'charge') AND amount >= 0)
+   ),
+   CONSTRAINT chk_bill_charge_approval CHECK (
+      adjustment_type <> 'charge' OR client_approved = TRUE
+   ),
    FOREIGN KEY(bill_id) REFERENCES bills(id)
 );
 
-CREATE TABLE client_bill_responses(
+CREATE TABLE bill_responses(
    id INT PRIMARY KEY AUTO_INCREMENT,
-   bill_id INT,
-   accepted BOOL,
-   FOREIGN KEY(bill_id) REFERENCES bills(id)
-);
-
-CREATE TABLE anna_bill_responses(
-   id INT PRIMARY KEY AUTO_INCREMENT,
-   bill_id INT,
-   accepted BOOLEAN,
-   FOREIGN KEY(bill_id) REFERENCES bills(id)
+   bill_id INT NOT NULL,
+   actor ENUM('client', 'anna') NOT NULL,
+   response_type ENUM('dispute', 'explanation', 'charge', 'discount', 'credit') NOT NULL,
+   note TEXT NOT NULL,
+   parent_response_id INT,
+   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+   FOREIGN KEY(bill_id) REFERENCES bills(id),
+   FOREIGN KEY(parent_response_id) REFERENCES bill_responses(id)
 );
 
 CREATE TABLE disputes(
    id INT PRIMARY KEY AUTO_INCREMENT,
-   client_bill_response_id INT,
-   anna_response_id INT,
-   client_note TEXT,
-   FOREIGN KEY(client_bill_response_id) REFERENCES client_bill_responses(id),
-   FOREIGN KEY(anna_response_id) REFERENCES anna_bill_responses(id)
+   bill_id INT NOT NULL,
+   client_response_id INT NOT NULL UNIQUE,
+   status ENUM('open', 'responded') NOT NULL DEFAULT 'open',
+   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+   responded_at DATETIME,
+   FOREIGN KEY(bill_id) REFERENCES bills(id),
+   FOREIGN KEY(client_response_id) REFERENCES bill_responses(id)
+);
+
+CREATE TABLE payments(
+   id INT PRIMARY KEY AUTO_INCREMENT,
+   bill_id INT NOT NULL,
+   client_id INT NOT NULL,
+   amount DECIMAL(10,2) NOT NULL,
+   status ENUM('succeeded', 'failed') NOT NULL,
+   payment_reference VARCHAR(64) NOT NULL UNIQUE,
+   card_last_four CHAR(4),
+   paid_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+   CONSTRAINT chk_payments_amount CHECK (amount >= 0),
+   FOREIGN KEY(bill_id) REFERENCES bills(id),
+   FOREIGN KEY(client_id) REFERENCES clients(id)
 );
 
 -- FLOOR TYPES

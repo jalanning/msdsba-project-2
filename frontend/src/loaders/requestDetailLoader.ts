@@ -69,6 +69,12 @@ export type RequestDetailRoom = {
   product: RequestDetailProduct | null
 }
 
+export type RequestDetailPhoto = {
+  photo_number: number
+  mime_type: string | null
+  data_url: string | null
+}
+
 export type RequestDetail = {
   status: RequestStatus
   request: {
@@ -81,6 +87,7 @@ export type RequestDetail = {
     installation_date: string | null
   }
   rooms: RequestDetailRoom[]
+  photos: RequestDetailPhoto[]
   rejection: {
     reason: string
     rejected_at: string

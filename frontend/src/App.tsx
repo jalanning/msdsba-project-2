@@ -13,6 +13,7 @@ import { requestDetailLoader } from './loaders/requestDetailLoader'
 import { clientRequestsLoader } from './loaders/clientRequestsLoader'
 import { clientRequestDetailLoader } from './loaders/clientRequestDetailLoader'
 import { adminOrdersLoader, clientOrdersLoader } from './loaders/ordersLoader'
+import { adminBillingLoader, clientBillingLoader } from './loaders/billingLoader'
 import { requireAnna, requireClient } from './loaders/appAuthLoaders'
 import ClientLayout from './components/ClientLayout'
 import AnnaLayout from './components/AnnaLayout'
@@ -24,6 +25,8 @@ import ClientOrdersPage from './pages/clientapp/ClientOrdersPage'
 import NewRequestPage from './pages/clientapp/NewRequestPage'
 import RequestDetailPage from './pages/clientapp/RequestDetailPage'
 import AnnaOrdersPage from './pages/annaapp/AnnaOrdersPage'
+import AnnaBillingPage from './pages/annaapp/AnnaBillingPage'
+import ClientBillingPage from './pages/clientapp/ClientBillingPage'
 
 const router = createBrowserRouter([
   {
@@ -45,6 +48,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, loader: clientRequestsLoader, element: <ClientDashboardPage /> },
       { path: 'orders', loader: clientOrdersLoader, element: <ClientOrdersPage /> },
+      { path: 'billing', loader: clientBillingLoader, element: <ClientBillingPage /> },
       { path: 'requests/new', loader: catalogLoader, element: <NewRequestPage /> },
       { path: 'requests/:requestId', loader: clientRequestDetailLoader, element: <RequestDetailPage /> },
     ],
@@ -57,6 +61,7 @@ const router = createBrowserRouter([
       { index: true, element: <AnnaDashboardPage /> },
       { path: 'requests', loader: requestsLoader, element: <AnnaRequestsPage /> },
       { path: 'orders', loader: adminOrdersLoader, element: <AnnaOrdersPage /> },
+      { path: 'billing', loader: adminBillingLoader, element: <AnnaBillingPage /> },
       { path: 'requests/:requestId', loader: requestDetailLoader, element: <AnnaRequestDetailPage /> },
     ],
   },

@@ -3,6 +3,8 @@
 const mysql = require('mysql');
 const dotenv = require('dotenv');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
+const {getPhotoMimeType} = require('./photoUtils');
 const MATERIAL_WASTE_PERCENTAGE = 10;
 const REMOVAL_RATE_PER_SQUARE_FOOT = 15;
 const ORDER_STATUS_TRANSITIONS = {
@@ -29,6 +31,62 @@ const connection = mysql.createPool({
      database: process.env.DATABASE,
      port: process.env.DB_PORT
 });
+
+function queryPool(sql, values = []) {
+   return new Promise((resolve, reject) => {
+      connection.query(sql, values, (err, results) => {
+         if(err) reject(new Error(err.message));
+         else resolve(results);
+      });
+   });
+}
+
+async function withTransaction(work) {
+   const dbConnection = await new Promise((resolve, reject) => {
+      connection.getConnection((err, acquiredConnection) => {
+         if(err) reject(new Error(err.message));
+         else resolve(acquiredConnection);
+      });
+   });
+   const query = (sql, values = []) => new Promise((resolve, reject) => {
+      dbConnection.query(sql, values, (err, results) => {
+         if(err) reject(new Error(err.message));
+         else resolve(results);
+      });
+   });
+
+   let transactionStarted = false;
+   try {
+      await new Promise((resolve, reject) => {
+         dbConnection.beginTransaction(err => {
+            if(err) reject(new Error(err.message));
+            else resolve();
+         });
+      });
+      transactionStarted = true;
+      const result = await work(query);
+      await new Promise((resolve, reject) => {
+         dbConnection.commit(err => {
+            if(err) reject(new Error(err.message));
+            else resolve();
+         });
+      });
+      transactionStarted = false;
+      return result;
+   } catch (error) {
+      if (transactionStarted) {
+         await new Promise((resolve, reject) => {
+            dbConnection.rollback(err => {
+               if(err) reject(new Error(err.message));
+               else resolve();
+            });
+         });
+      }
+      throw error;
+   } finally {
+      dbConnection.release();
+   }
+}
 
 connection.getConnection((err, dbConnection) => {
      if(err){
@@ -103,6 +161,249 @@ class DbService{
             line_items: lineItemsByQuoteId.get(Number(row.quote_id)) || []
          }
       }));
+   }
+
+   async getBills(clientId = null){
+      const ownerCondition = clientId === null ? '' : ' AND r.client_id = ?';
+      const values = clientId === null ? [] : [clientId];
+      const rows = await queryPool(
+         `SELECT b.id, b.order_id, b.status, b.total, b.version_number, DATE_FORMAT(b.issued_at, '%Y-%m-%d %H:%i:%s') AS issued_at, DATE_FORMAT(b.due_date, '%Y-%m-%d') AS due_date, CASE WHEN b.status IN ('issued', 'disputed') AND DATE_ADD(b.issued_at, INTERVAL 7 DAY) <= NOW() THEN 1 ELSE 0 END AS is_overdue, r.address, c.id AS client_id, c.firstname AS first_name, c.lastname AS last_name, CASE WHEN c.credit_card_number IS NULL OR c.credit_card_number = '' THEN 0 ELSE 1 END AS has_saved_card FROM bills b JOIN orders o ON o.id = b.order_id JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id JOIN clients c ON c.id = r.client_id WHERE cr.response = 'accepted'${ownerCondition} ORDER BY b.order_id DESC, b.version_number DESC;`,
+         values
+      );
+
+      if (rows.length === 0) {
+         return [];
+      }
+
+      const billIds = rows.map(row => Number(row.id));
+      const placeholders = billIds.map(() => '?').join(', ');
+      const [adjustments, responses, payments] = await Promise.all([
+         queryPool(
+            `SELECT id, bill_id, description, adjustment_type, amount, client_approved, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at FROM bill_adjustments WHERE bill_id IN (${placeholders}) ORDER BY id;`,
+            billIds
+         ),
+         queryPool(
+            `SELECT id, bill_id, actor, response_type, note, parent_response_id, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at FROM bill_responses WHERE bill_id IN (${placeholders}) ORDER BY id;`,
+            billIds
+         ),
+         queryPool(
+            `SELECT id, bill_id, amount, status, payment_reference, card_last_four, DATE_FORMAT(paid_at, '%Y-%m-%d %H:%i:%s') AS paid_at FROM payments WHERE bill_id IN (${placeholders}) ORDER BY id;`,
+            billIds
+         )
+      ]);
+
+      const byBillId = (items, mapper) => {
+         const grouped = new Map();
+         for (const item of items) {
+            const billId = Number(item.bill_id);
+            if (!grouped.has(billId)) grouped.set(billId, []);
+            grouped.get(billId).push(mapper(item));
+         }
+         return grouped;
+      };
+      const adjustmentsByBill = byBillId(adjustments, row => ({
+         id: row.id,
+         description: row.description,
+         adjustment_type: row.adjustment_type,
+         amount: row.amount,
+         client_approved: Boolean(row.client_approved),
+         created_at: row.created_at
+      }));
+      const responsesByBill = byBillId(responses, row => ({
+         id: row.id,
+         actor: row.actor,
+         response_type: row.response_type,
+         note: row.note,
+         parent_response_id: row.parent_response_id,
+         created_at: row.created_at
+      }));
+      const paymentsByBill = byBillId(payments, row => ({
+         id: row.id,
+         amount: row.amount,
+         status: row.status,
+         payment_reference: row.payment_reference,
+         card_last_four: row.card_last_four,
+         paid_at: row.paid_at
+      }));
+
+      return rows.map(row => ({
+         id: row.id,
+         order_id: row.order_id,
+         status: row.status,
+         total: row.total,
+         version_number: row.version_number,
+         issued_at: row.issued_at,
+         due_date: row.due_date,
+         is_overdue: Boolean(row.is_overdue),
+         address: row.address,
+         client_id: row.client_id,
+         first_name: row.first_name,
+         last_name: row.last_name,
+         has_saved_card: Boolean(row.has_saved_card),
+         adjustments: adjustmentsByBill.get(Number(row.id)) || [],
+         responses: responsesByBill.get(Number(row.id)) || [],
+         payments: paymentsByBill.get(Number(row.id)) || []
+      }));
+   }
+
+   async createBill(orderId){
+      return withTransaction(async query => {
+         const orderRows = await query(
+            "SELECT o.id, o.status, q.id AS quote_id, q.version_number, q.material_cost, q.material_waste_percentage, q.removal_cost, q.labor_cost, q.misc_cost FROM orders o JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id WHERE o.id = ? AND cr.response = 'accepted' FOR UPDATE;",
+            [orderId]
+         );
+         if (orderRows.length === 0) return null;
+         if (orderRows[0].status !== 'completed') return {conflict: 'order_not_completed'};
+
+         const existingBills = await query("SELECT id FROM bills WHERE order_id = ? LIMIT 1;", [orderId]);
+         if (existingBills.length > 0) return {conflict: 'bill_already_exists'};
+
+         const order = orderRows[0];
+         const lineItems = await query("SELECT price FROM line_items WHERE quote_id = ?;", [order.quote_id]);
+         const materialCostCents = Math.round(Number(order.material_cost) * 100);
+         const wasteCostCents = Math.round(Number(order.material_cost) * Number(order.material_waste_percentage));
+         const removalCostCents = Math.round(Number(order.removal_cost) * 100);
+         const laborCostCents = Math.round(Number(order.labor_cost) * 100);
+         const miscCostCents = Math.round(Number(order.misc_cost) * 100);
+         const lineItemCents = lineItems.reduce((sum, item) => sum + Math.round(Number(item.price) * 100), 0);
+         const totalCents = materialCostCents + wasteCostCents + removalCostCents + laborCostCents + miscCostCents + lineItemCents;
+         if (!Number.isSafeInteger(totalCents) || totalCents < 0 || totalCents > 9999999999) {
+            throw new Error('Accepted quote total is outside the supported billing range');
+         }
+
+         const billResult = await query(
+            "INSERT INTO bills (order_id, status, total, version_number, issued_at, due_date) VALUES (?, 'issued', ?, 1, NOW(), CURDATE());",
+            [orderId, (totalCents / 100).toFixed(2)]
+         );
+         await query(
+            "INSERT INTO bill_adjustments (bill_id, description, adjustment_type, amount, client_approved) VALUES (?, ?, 'base', ?, TRUE);",
+            [billResult.insertId, `Accepted quote v${order.version_number}`, (totalCents / 100).toFixed(2)]
+         );
+         return {id: billResult.insertId, order_id: orderId, status: 'issued', total: (totalCents / 100).toFixed(2), version_number: 1};
+      });
+   }
+
+   async disputeBill(billId, clientId, note){
+      return withTransaction(async query => {
+         const billRows = await query(
+            "SELECT b.id, b.status FROM bills b JOIN orders o ON o.id = b.order_id JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id WHERE b.id = ? AND r.client_id = ? AND cr.response = 'accepted' FOR UPDATE;",
+            [billId, clientId]
+         );
+         if (billRows.length === 0) return null;
+         if (billRows[0].status !== 'issued') return {conflict: 'bill_not_disputable'};
+
+         const responseResult = await query(
+            "INSERT INTO bill_responses (bill_id, actor, response_type, note) VALUES (?, 'client', 'dispute', ?);",
+            [billId, note]
+         );
+         await query(
+            "INSERT INTO disputes (bill_id, client_response_id, status) VALUES (?, ?, 'open');",
+            [billId, responseResult.insertId]
+         );
+         await query("UPDATE bills SET status = 'disputed' WHERE id = ?;", [billId]);
+         return {id: billId, status: 'disputed'};
+      });
+   }
+
+   async respondToBill(billId, responseType, note, adjustment = null){
+      return withTransaction(async query => {
+         const billRows = await query(
+            "SELECT id, order_id, status, total FROM bills WHERE id = ? FOR UPDATE;",
+            [billId]
+         );
+         if (billRows.length === 0) return null;
+         const bill = billRows[0];
+         if (bill.status !== 'issued' && bill.status !== 'disputed') return {conflict: 'bill_not_editable'};
+
+         const disputes = await query(
+            "SELECT id, client_response_id FROM disputes WHERE bill_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1 FOR UPDATE;",
+            [billId]
+         );
+         const parentResponseId = disputes.length > 0 ? disputes[0].client_response_id : null;
+         let newTotalCents = null;
+         let adjustmentCents = null;
+         if (responseType !== 'explanation') {
+            const oldTotalCents = Math.round(Number(bill.total) * 100);
+            adjustmentCents = Math.round(Number(adjustment.amount) * 100) * (responseType === 'charge' ? 1 : -1);
+            newTotalCents = oldTotalCents + adjustmentCents;
+            if (!Number.isSafeInteger(newTotalCents) || newTotalCents < 0 || newTotalCents > 9999999999) {
+               return {conflict: 'invalid_adjustment_total'};
+            }
+         }
+
+         await query(
+            "INSERT INTO bill_responses (bill_id, actor, response_type, note, parent_response_id) VALUES (?, 'anna', ?, ?, ?);",
+            [billId, responseType, note, parentResponseId]
+         );
+
+         if (disputes.length > 0) {
+            await query("UPDATE disputes SET status = 'responded', responded_at = NOW() WHERE id = ?;", [disputes[0].id]);
+         }
+
+         if (responseType === 'explanation') {
+            if (bill.status === 'disputed') {
+               await query("UPDATE bills SET status = 'issued' WHERE id = ?;", [billId]);
+            }
+            return {id: billId, status: bill.status === 'disputed' ? 'issued' : bill.status};
+         }
+
+         const versionRows = await query(
+            "SELECT MAX(version_number) AS latest_version FROM bills WHERE order_id = ?;",
+            [bill.order_id]
+         );
+         const nextVersion = Number(versionRows[0].latest_version) + 1;
+         const revisedBill = await query(
+            "INSERT INTO bills (order_id, status, total, version_number, issued_at, due_date) VALUES (?, 'issued', ?, ?, NOW(), CURDATE());",
+            [bill.order_id, (newTotalCents / 100).toFixed(2), nextVersion]
+         );
+         await query(
+            "INSERT INTO bill_adjustments (bill_id, description, adjustment_type, amount, client_approved) SELECT ?, description, adjustment_type, amount, client_approved FROM bill_adjustments WHERE bill_id = ?;",
+            [revisedBill.insertId, billId]
+         );
+         await query(
+            "INSERT INTO bill_adjustments (bill_id, description, adjustment_type, amount, client_approved) VALUES (?, ?, ?, ?, ?);",
+            [revisedBill.insertId, adjustment.description, responseType, (adjustmentCents / 100).toFixed(2), Boolean(adjustment.client_approved)]
+         );
+         await query("UPDATE bills SET status = 'superseded' WHERE id = ?;", [billId]);
+         return {
+            id: revisedBill.insertId,
+            order_id: bill.order_id,
+            status: 'issued',
+            total: (newTotalCents / 100).toFixed(2),
+            version_number: nextVersion
+         };
+      });
+   }
+
+   async payBill(billId, clientId){
+      return withTransaction(async query => {
+         const billRows = await query(
+            "SELECT b.id, b.total, b.status, c.credit_card_number FROM bills b JOIN orders o ON o.id = b.order_id JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id JOIN clients c ON c.id = r.client_id WHERE b.id = ? AND c.id = ? AND cr.response = 'accepted' FOR UPDATE;",
+            [billId, clientId]
+         );
+         if (billRows.length === 0) return null;
+         const bill = billRows[0];
+         if (bill.status !== 'issued') return {conflict: 'bill_not_payable'};
+
+         const cardNumber = typeof bill.credit_card_number === 'string' ? bill.credit_card_number : '';
+         const normalizedCardNumber = cardNumber.replace(/\D/g, '');
+         const totalCents = Math.round(Number(bill.total) * 100);
+         if (totalCents > 0 && normalizedCardNumber.length < 4) return {conflict: 'saved_card_missing'};
+
+         const paymentReference = `DEMO-${crypto.randomBytes(12).toString('hex').toUpperCase()}`;
+         const paymentResult = await query(
+            "INSERT INTO payments (bill_id, client_id, amount, status, payment_reference, card_last_four, paid_at) VALUES (?, ?, ?, 'succeeded', ?, ?, NOW());",
+            [billId, clientId, (totalCents / 100).toFixed(2), paymentReference, normalizedCardNumber.slice(-4) || null]
+         );
+         await query("UPDATE bills SET status = 'paid' WHERE id = ?;", [billId]);
+         return {
+            id: paymentResult.insertId,
+            bill_id: billId,
+            amount: (totalCents / 100).toFixed(2),
+            status: 'succeeded',
+            payment_reference: paymentReference
+         };
+      });
    }
 
    async updateOrderStatus(orderId, nextStatus){
@@ -187,26 +488,15 @@ class DbService{
   }
 
   async registerUser(email, password, firstname, lastname, credit_card_number, phone_number, address){
-         // get the current date and time
       const hashedPassword = await this.hashPassword(password);
-      // use await to call an asynchronous function
-      const response = await new Promise((resolve, reject) => {
-               const query = "INSERT INTO clients (email, password, firstname, lastname, credit_card_number, phone_number, address, signintime) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);";
-               connection.query(query, [email, hashedPassword, firstname, lastname, credit_card_number, phone_number, address], (err, result) => {
-                  if(err) reject(new Error(err.message));
-                  else resolve(result.insertId);
-               });
-            });
-         console.log(response);
-         return {
-            email: email,
-            password: hashedPassword,
-            firstname: firstname,
-            lastname: lastname,
-            credit_card_number: credit_card_number,
-            phone_number: phone_number,
-            address: address,
-         }
+      const result = await new Promise((resolve, reject) => {
+         const query = "INSERT INTO clients (email, password, firstname, lastname, credit_card_number, phone_number, address, signintime) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);";
+         connection.query(query, [email, hashedPassword, firstname, lastname, credit_card_number, phone_number, address], (err, insertResult) => {
+            if(err) reject(new Error(err.message));
+            else resolve(insertResult);
+         });
+      });
+      return {id: result.insertId};
    }
 
    async signInUser(email, password){
@@ -238,42 +528,29 @@ class DbService{
    }
 
    async makeRequest(client_id, budget, notes, address, installation_date, rooms = [], photos = []){
-      const main_request = await new Promise((resolve, reject) => {
-         const query = "INSERT INTO requests (client_id, budget, notes, address, installation_date) VALUES (?, ?, ?, ?, ?);";
-         connection.query(query, [client_id, budget, notes, address, installation_date], (err, result) => {
-            if(err) reject(new Error(err.message));
-            else resolve(result);
-         });
+      return withTransaction(async query => {
+         const requestResult = await query(
+            "INSERT INTO requests (client_id, budget, notes, address, installation_date) VALUES (?, ?, ?, ?, ?);",
+            [client_id, budget, notes, address, installation_date]
+         );
+         const requestId = requestResult.insertId;
+
+         for (const room of rooms) {
+            await query(
+               "INSERT INTO rooms (request_id, room_type, square_footage, catalog_id, material_current, preference_design, removal_required) VALUES (?, ?, ?, ?, ?, ?, ?);",
+               [requestId, room.room_type, room.square_footage, room.catalog_id, room.material_current, room.preference_design, room.removal_required]
+            );
+         }
+
+         for (let i = 0; i < photos.length; i++) {
+            await query(
+               "INSERT INTO photos (request_id, photo, photo_number) VALUES (?, ?, ?);",
+               [requestId, photos[i], i + 1]
+            );
+         }
+
+         return requestId;
       });
-      console.log(main_request);
-      const request_id = main_request.insertId;
-      for (let i = 0; i < rooms.length; i++) {
-         const room = rooms[i];
-         const room_request = await new Promise((resolve, reject) => {
-            const query = "INSERT INTO rooms (request_id, room_type, square_footage, catalog_id, material_current, preference_design, removal_required) VALUES (?, ?, ?, ?, ?, ?, ?);";
-            connection.query(query, [request_id, room.room_type, room.square_footage, room.catalog_id, room.material_current, room.preference_design, room.removal_required], (err, result) => {
-               if(err) reject(new Error(err.message));
-               else resolve(result);
-            });
-         });
-         console.log(room_request);
-      }
-      console.log('Rooms inserted');
-
-      for (let i = 0; i < photos.length; i++) {
-         const photo = photos[i];
-         const photo_request = await new Promise((resolve, reject) => {
-            const query = "INSERT INTO photos (request_id, photo, photo_number) VALUES (?, ?, ?);";
-            connection.query(query, [request_id, photo, i + 1], (err, result) => {
-               if(err) reject(new Error(err.message));
-               else resolve(result);
-            });
-         });
-         console.log(photo_request);
-      }
-      console.log('Photos inserted');
-
-      return request_id;
    }
 
    async getCatalog(){
@@ -340,6 +617,20 @@ class DbService{
             if(err) reject(new Error(err.message));
             else resolve(results);
          });
+      });
+
+      const photoRows = await queryPool(
+         "SELECT photo_number, photo FROM photos WHERE request_id = ? ORDER BY photo_number;",
+         [requestId]
+      );
+      const photos = photoRows.map(row => {
+         const photo = Buffer.isBuffer(row.photo) ? row.photo : Buffer.from(row.photo || '');
+         const mimeType = getPhotoMimeType(photo);
+         return {
+            photo_number: Number(row.photo_number),
+            mime_type: mimeType,
+            data_url: mimeType ? `data:${mimeType};base64,${photo.toString('base64')}` : null
+         };
       });
 
       const rejectionRows = await new Promise((resolve, reject) => {
@@ -418,6 +709,7 @@ class DbService{
       return {
          request: requestRows[0],
          status,
+         photos,
          rooms: rooms.map(room => {
             const {product_id, product_name, type_name, manufacturer_name, color, unit_type, unit_price, product_width_dimension_inches, product_length_dimension_inches, square_footage_per_unit, description, ...roomDetails} = room;
             return {
