@@ -163,7 +163,20 @@ class DbService{
       }));
    }
 
+   async ensureBillsForCompletedOrders(clientId = null){
+      const ownerCondition = clientId === null ? '' : ' AND r.client_id = ?';
+      const values = clientId === null ? [] : [clientId];
+      const rows = await queryPool(
+         `SELECT o.id FROM orders o JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id WHERE o.status = 'completed' AND cr.response = 'accepted'${ownerCondition} AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.order_id = o.id) ORDER BY o.id;`,
+         values
+      );
+      for (const row of rows) {
+         await this.createBill(Number(row.id));
+      }
+   }
+
    async getBills(clientId = null){
+      await this.ensureBillsForCompletedOrders(clientId);
       const ownerCondition = clientId === null ? '' : ' AND r.client_id = ?';
       const values = clientId === null ? [] : [clientId];
       const rows = await queryPool(
@@ -324,7 +337,10 @@ class DbService{
          let adjustmentCents = null;
          if (responseType !== 'explanation') {
             const oldTotalCents = Math.round(Number(bill.total) * 100);
-            adjustmentCents = Math.round(Number(adjustment.amount) * 100) * (responseType === 'charge' ? 1 : -1);
+            const requestedAdjustmentCents = Math.round(Number(adjustment.amount) * 100);
+            adjustmentCents = responseType === 'charge'
+               ? requestedAdjustmentCents
+               : -requestedAdjustmentCents;
             newTotalCents = oldTotalCents + adjustmentCents;
             if (!Number.isSafeInteger(newTotalCents) || newTotalCents < 0 || newTotalCents > 9999999999) {
                return {conflict: 'invalid_adjustment_total'};
