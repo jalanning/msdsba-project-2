@@ -132,6 +132,13 @@ app.post('/api/admin/signin', async (request, response) => {
     }
 });
 
+app.post('/api/verify-login', requireAuth, (request, response) => {
+    return response.json({success: true});
+});
+app.post('/api/verify-admin-login', requireAuth, requireAdmin, (request, response) => {
+    return response.json({success: true});
+});
+
 app.post('/api/request', requireAuth, (request, response) => {
     console.log("app: make a request.");
     const {budget, notes, address, installation_date, rooms = [], photos: photoData = []} = request.body;

@@ -59,7 +59,6 @@ function AdminLoginPage() {
             Password
             <input
               autoComplete="current-password"
-              minLength={8}
               name="password"
               required
               type="password"
