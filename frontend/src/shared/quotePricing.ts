@@ -1,30 +1,33 @@
+export type QuoteLineItemCategory = 'material' | 'labor' | 'other' | 'discount'
+
+export type QuoteLineItem = {
+  id: number
+  room_id: number | null
+  category: QuoteLineItemCategory
+  description: string
+  base_sqft: number | string | null
+  waste_pct: number | string
+  quantity: number | string
+  unit: string
+  unit_price: number | string
+  line_total: number | string
+}
+
 type QuotePricing = {
-  material_cost: number | string
-  removal_cost: number | string
-  material_waste_percentage: number | string
-  labor_cost: number | string
-  misc_cost: number | string
-  line_items?: Array<{ price: number | string | null }>
-}
-
-export function getMaterialWasteCost(quote: Pick<QuotePricing, 'material_cost' | 'material_waste_percentage'>): number {
-  const wasteCents = Number(quote.material_cost) * Number(quote.material_waste_percentage)
-  return Math.round(wasteCents) / 100
-}
-
-export function getQuoteAdditionalChargesTotal(quote: Pick<QuotePricing, 'misc_cost' | 'line_items'>): number {
-  return Number((
-    Number(quote.misc_cost)
-    + (quote.line_items ?? []).reduce((total, item) => total + Number(item.price), 0)
-  ).toFixed(2))
+  estimated_material_cost: number | string
+  estimated_labor_cost: number | string
+  total_extra_costs: number | string
+  total_discounts: number | string
+  final_estimated_total: number | string
+  line_items?: QuoteLineItem[]
 }
 
 export function getQuoteTotal(quote: QuotePricing): number {
-  return Number((
-    Number(quote.material_cost)
-    + getMaterialWasteCost(quote)
-    + Number(quote.removal_cost)
-    + Number(quote.labor_cost)
-    + getQuoteAdditionalChargesTotal(quote)
-  ).toFixed(2))
+  return Number(Number(quote.final_estimated_total).toFixed(2))
+}
+
+export function getLineItemTotal(
+  item: Pick<QuoteLineItem, 'quantity' | 'unit_price'>,
+): number {
+  return Number((Number(item.quantity) * Number(item.unit_price)).toFixed(2))
 }

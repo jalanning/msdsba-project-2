@@ -1,4 +1,4 @@
-import { redirect } from 'react-router'
+import { redirect, type LoaderFunctionArgs } from 'react-router'
 import type { Order } from './ordersLoader'
 
 export type BillAdjustment = {
@@ -78,4 +78,24 @@ export async function clientBillingLoader(): Promise<Bill[]> {
   const token = window.sessionStorage.getItem('authToken')
   if (!token) throw redirect('/login')
   return fetchData<Bill[]>('http://localhost:5050/api/client/bills', token)
+}
+
+export async function adminBillLoader({params}: LoaderFunctionArgs): Promise<Bill> {
+  const token = window.sessionStorage.getItem('annaAuthToken')
+  if (!token) throw redirect('/admin-login')
+  const billId = params.billId
+  if (!billId || !/^[1-9]\d*$/.test(billId)) {
+    throw new Response('Invalid bill ID', {status: 400})
+  }
+  return fetchData<Bill>(`http://localhost:5050/api/bills/${billId}`, token)
+}
+
+export async function clientBillLoader({params}: LoaderFunctionArgs): Promise<Bill> {
+  const token = window.sessionStorage.getItem('authToken')
+  if (!token) throw redirect('/login')
+  const billId = params.billId
+  if (!billId || !/^[1-9]\d*$/.test(billId)) {
+    throw new Response('Invalid bill ID', {status: 400})
+  }
+  return fetchData<Bill>(`http://localhost:5050/api/client/bills/${billId}`, token)
 }

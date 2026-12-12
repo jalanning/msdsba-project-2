@@ -12,8 +12,6 @@ const app = express();
 
 const dbService = require('./dbService');
 const {decodePhotoDataUrl, MAX_REQUEST_PHOTOS} = require('./photoUtils');
-const REMOVAL_RATE_PER_SQUARE_FOOT = 15;
-const MATERIAL_WASTE_PERCENTAGE = 10;
 const MAX_QUOTE_AMOUNT = 99999999.99;
 const MAX_BILL_AMOUNT = 99999999.99;
 const ORDER_STATUSES = new Set(['scheduled', 'completed', 'cancelled']);
@@ -229,14 +227,61 @@ app.get('/api/bills', requireAuth, requireAdmin, (request, response) => {
         });
 });
 
+app.get('/api/bills/:billId', requireAuth, requireAdmin, (request, response) => {
+    const billId = Number(request.params.billId);
+    if (!Number.isSafeInteger(billId) || billId < 1) {
+        return response.status(400).json({error: 'Invalid bill ID'});
+    }
+
+    const db = dbService.getDbServiceInstance();
+    db.getBill(billId)
+        .then(data => {
+            if (!data) {
+                return response.status(404).json({error: 'Bill not found'});
+            }
+            response.json({data});
+        })
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
+
 app.post('/api/orders/:orderId/bills', requireAuth, requireAdmin, (request, response) => {
     const orderId = Number(request.params.orderId);
     if (!Number.isSafeInteger(orderId) || orderId < 1) {
         return response.status(400).json({error: 'Invalid order ID'});
     }
 
+    const body = request.body || {};
+    let adjustment = null;
+    if (body.adjustment !== undefined && body.adjustment !== null) {
+        const candidate = body.adjustment;
+        if (!['charge', 'discount', 'credit'].includes(candidate.adjustment_type)) {
+            return response.status(400).json({error: 'Initial adjustment type must be a charge, discount, or credit'});
+        }
+        const description = typeof candidate.description === 'string' ? candidate.description.trim() : '';
+        const amount = candidate.amount;
+        if (!description || description.length > 255) {
+            return response.status(400).json({error: 'An initial adjustment description of 1 to 255 characters is required'});
+        }
+        if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > MAX_BILL_AMOUNT
+            || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) {
+            return response.status(400).json({error: 'Initial adjustment amount must be positive and no more than 99,999,999.99'});
+        }
+        if (candidate.adjustment_type === 'charge' && candidate.client_approved !== true) {
+            return response.status(400).json({error: 'Confirm that the client approved this additional charge'});
+        }
+        adjustment = {
+            adjustment_type: candidate.adjustment_type,
+            description,
+            amount,
+            client_approved: candidate.adjustment_type === 'charge'
+        };
+    }
+
     const db = dbService.getDbServiceInstance();
-    db.createBill(orderId)
+    db.createBill(orderId, adjustment)
         .then(data => {
             if (!data) {
                 return response.status(404).json({error: 'Accepted order not found'});
@@ -246,6 +291,9 @@ app.post('/api/orders/:orderId/bills', requireAuth, requireAdmin, (request, resp
             }
             if (data.conflict === 'bill_already_exists') {
                 return response.status(409).json({error: 'This order already has a bill'});
+            }
+            if (data.conflict === 'invalid_adjustment_total') {
+                return response.status(400).json({error: 'Initial adjustment would make the bill total invalid'});
             }
             response.status(201).json({data});
         })
@@ -370,6 +418,26 @@ app.get('/api/client/bills', requireAuth, requireClient, (request, response) => 
         });
 });
 
+app.get('/api/client/bills/:billId', requireAuth, requireClient, (request, response) => {
+    const billId = Number(request.params.billId);
+    if (!Number.isSafeInteger(billId) || billId < 1) {
+        return response.status(400).json({error: 'Invalid bill ID'});
+    }
+
+    const db = dbService.getDbServiceInstance();
+    db.getBill(billId, request.user.client_id)
+        .then(data => {
+            if (!data) {
+                return response.status(404).json({error: 'Bill not found'});
+            }
+            response.json({data});
+        })
+        .catch(err => {
+            console.log(err);
+            response.status(500).json({error: 'Internal server error'});
+        });
+});
+
 app.post('/api/client/bills/:billId/disputes', requireAuth, requireClient, (request, response) => {
     const billId = Number(request.params.billId);
     if (!Number.isSafeInteger(billId) || billId < 1) {
@@ -410,7 +478,7 @@ app.post('/api/client/bills/:billId/pay', requireAuth, requireClient, (request, 
                 return response.status(404).json({error: 'Bill not found'});
             }
             if (data.conflict === 'bill_not_payable') {
-                return response.status(409).json({error: 'Only an issued bill can be paid'});
+                return response.status(409).json({error: 'Paid and superseded bills cannot be paid again'});
             }
             if (data.conflict === 'saved_card_missing') {
                 return response.status(409).json({error: 'No saved card is available for this account'});
@@ -464,45 +532,29 @@ app.post('/api/client/requests/:requestId/quotes/:quoteId/respond', requireAuth,
         return response.status(400).json({error: 'Counter-proposal notes cannot exceed 2000 characters'});
     }
 
-    const costValues = ['material_cost', 'labor_cost', 'misc_cost'].map(key => body[key] === undefined ? null : body[key]);
-    const [materialCost, laborCost, additionalCharges] = costValues;
+    const suggestedPrice = body.suggested_price === undefined || body.suggested_price === null
+        ? null
+        : body.suggested_price;
     if (
-        [materialCost, laborCost].some(cost => cost !== null && (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0 || cost > MAX_QUOTE_AMOUNT))
-        || (additionalCharges !== null && (
-            typeof additionalCharges !== 'number'
-            || !Number.isFinite(additionalCharges)
-            || Math.abs(additionalCharges) > MAX_QUOTE_AMOUNT
-            || Math.abs(additionalCharges * 100 - Math.round(additionalCharges * 100)) > 1e-6
-        ))
+        suggestedPrice !== null
+        && (
+            typeof suggestedPrice !== 'number'
+            || !Number.isFinite(suggestedPrice)
+            || suggestedPrice < 0
+            || suggestedPrice > MAX_QUOTE_AMOUNT
+            || Math.abs(suggestedPrice * 100 - Math.round(suggestedPrice * 100)) > 1e-6
+        )
     ) {
-        return response.status(400).json({error: 'Material and labor costs must be non-negative; the add-on total must be between -99,999,999.99 and 99,999,999.99'});
+        return response.status(400).json({error: 'Suggested price must be between 0 and 99,999,999.99'});
     }
-    const quantityValues = ['material_quantity_sqft', 'removal_quantity_sqft'].map(key => body[key] === undefined ? null : body[key]);
-    if (quantityValues.some(quantity => quantity !== null && (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity < 0 || quantity > MAX_QUOTE_AMOUNT))) {
-        return response.status(400).json({error: 'Counter-proposal quantities must be between 0 and 99,999,999.99 sq. ft.'});
-    }
-    if (quantityValues[0] !== null && quantityValues[0] <= 0) {
-        return response.status(400).json({error: 'Proposed material quantity must be greater than 0 sq. ft.'});
-    }
-    if (quantityValues[1] !== null && quantityValues[1] * REMOVAL_RATE_PER_SQUARE_FOOT > MAX_QUOTE_AMOUNT) {
-        return response.status(400).json({error: 'Proposed removal quantity exceeds the supported charge'});
-    }
-    if (body.installation_date !== undefined && body.installation_date !== null && !isValidDate(body.installation_date)) {
-        return response.status(400).json({error: 'Counter-proposal installation date must be a valid YYYY-MM-DD date'});
-    }
-    if (body.response === 'countered' && !note && costValues.every(cost => cost === null) && quantityValues.every(quantity => quantity === null) && !body.installation_date) {
-        return response.status(400).json({error: 'Provide a note, proposed cost or quantity, or installation date'});
+    if (body.response === 'countered' && !note && suggestedPrice === null) {
+        return response.status(400).json({error: 'Provide a note or suggested price'});
     }
 
     const db = dbService.getDbServiceInstance();
     db.respondToQuote(requestId, request.user.client_id, quoteId, body.response, {
         note: note || null,
-        material_cost: costValues[0],
-        material_quantity_sqft: quantityValues[0],
-        removal_quantity_sqft: quantityValues[1],
-        installation_date: body.installation_date || null,
-        labor_cost: costValues[1],
-        misc_cost: costValues[2]
+        suggested_price: suggestedPrice
     })
         .then(data => {
             if (!data) {
@@ -534,62 +586,112 @@ app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, (request, 
         return response.status(400).json({error: 'A valid expected quote version is required'});
     }
 
-    const maxCost = MAX_QUOTE_AMOUNT;
-    const costs = [body.material_cost, body.labor_cost];
-    if (costs.some(cost => typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0 || cost > maxCost)) {
-        return response.status(400).json({error: 'Material and labor costs must be between 0 and 99,999,999.99'});
-    }
-    if (
-        typeof body.misc_cost !== 'number'
-        || !Number.isFinite(body.misc_cost)
-        || Math.abs(body.misc_cost) > maxCost
-        || Math.abs(body.misc_cost * 100 - Math.round(body.misc_cost * 100)) > 1e-6
-    ) {
-        return response.status(400).json({error: 'The miscellaneous/add-on amount must be between -99,999,999.99 and 99,999,999.99'});
-    }
-    if (body.line_items !== undefined && !Array.isArray(body.line_items)) {
+    if (!Array.isArray(body.line_items) || body.line_items.length === 0) {
         return response.status(400).json({error: 'Quote line items must be a list'});
     }
-    const lineItems = body.line_items || [];
-    const allowedLineItemLabels = new Set(['Underlayment', 'Trim/baseboards', 'Stairs', 'Delivery', 'Other', 'Discount']);
-    if (lineItems.length > allowedLineItemLabels.size) {
-        return response.status(400).json({error: 'Too many quote line items'});
+    const lineItems = body.line_items;
+    const allowedCategories = new Set(['material', 'labor', 'other', 'discount']);
+    const allowedUnits = new Set(['sq ft', 'flat', 'each', 'hour']);
+    if (lineItems.length > 100) {
+        return response.status(400).json({error: 'A quote can contain at most 100 line items'});
     }
-    const seenLineItemLabels = new Set();
     for (const item of lineItems) {
-        if (!item || typeof item.note !== 'string' || !allowedLineItemLabels.has(item.note) || seenLineItemLabels.has(item.note)) {
-            return response.status(400).json({error: 'Quote line item labels must be unique supported categories'});
+        if (!item || !allowedCategories.has(item.category)) {
+            return response.status(400).json({error: 'Quote line item categories must be material, labor, other, or discount'});
         }
-        if (typeof item.price !== 'number' || !Number.isFinite(item.price) || Math.abs(item.price) > maxCost || Math.abs(item.price * 100 - Math.round(item.price * 100)) > 1e-6) {
-            return response.status(400).json({error: 'Quote line item amounts must be valid amounts with no more than two decimal places'});
+        if (typeof item.description !== 'string' || !item.description.trim() || item.description.trim().length > 200) {
+            return response.status(400).json({error: 'Quote line item descriptions must contain 1 to 200 characters'});
         }
-        if ((item.note === 'Discount' && item.price >= 0) || (item.note !== 'Discount' && item.price <= 0)) {
+        if (item.room_id !== null && (!Number.isSafeInteger(item.room_id) || item.room_id < 1)) {
+            return response.status(400).json({error: 'Quote line item room IDs must be valid'});
+        }
+        if (item.base_sqft !== null && (typeof item.base_sqft !== 'number' || !Number.isFinite(item.base_sqft) || item.base_sqft <= 0 || item.base_sqft > MAX_QUOTE_AMOUNT)) {
+            return response.status(400).json({error: 'Quote line item base square footage is outside the supported range'});
+        }
+        if (
+            typeof item.waste_pct !== 'number'
+            || !Number.isFinite(item.waste_pct)
+            || item.waste_pct < 0
+            || item.waste_pct > 100
+            || Math.abs(item.waste_pct * 100 - Math.round(item.waste_pct * 100)) > 1e-6
+        ) {
+            return response.status(400).json({error: 'Quote line item waste percentage must be between 0 and 100'});
+        }
+        if (
+            typeof item.quantity !== 'number'
+            || !Number.isFinite(item.quantity)
+            || item.quantity <= 0
+            || item.quantity > MAX_QUOTE_AMOUNT
+            || Math.abs(item.quantity * 100 - Math.round(item.quantity * 100)) > 1e-6
+        ) {
+            return response.status(400).json({error: 'Quote line item quantity is outside the supported range'});
+        }
+        if (!allowedUnits.has(item.unit)) {
+            return response.status(400).json({error: 'Quote line item units must be sq ft, flat, each, or hour'});
+        }
+        if (
+            typeof item.unit_price !== 'number'
+            || !Number.isFinite(item.unit_price)
+            || Math.abs(item.unit_price) > MAX_QUOTE_AMOUNT
+            || Math.abs(item.unit_price * 100 - Math.round(item.unit_price * 100)) > 1e-6
+        ) {
+            return response.status(400).json({error: 'Quote line item unit price is outside the supported range'});
+        }
+        if (
+            typeof item.line_total !== 'number'
+            || !Number.isFinite(item.line_total)
+            || Math.abs(item.line_total) > MAX_QUOTE_AMOUNT
+            || Math.abs(item.line_total * 100 - Math.round(item.line_total * 100)) > 1e-6
+        ) {
+            return response.status(400).json({error: 'Quote line item total is outside the supported range'});
+        }
+        if ((item.category === 'discount' && (item.unit_price >= 0 || item.line_total >= 0))
+            || (item.category !== 'discount' && (item.unit_price <= 0 || item.line_total <= 0))) {
             return response.status(400).json({error: 'Charges must be positive and discounts must be negative'});
         }
-        seenLineItemLabels.add(item.note);
-    }
-    if (body.line_items !== undefined && body.misc_cost !== 0) {
-        return response.status(400).json({error: 'Use itemized quote lines instead of the legacy miscellaneous amount'});
-    }
-    const materialQuantity = body.material_quantity_sqft;
-    const removalQuantity = body.removal_quantity_sqft;
-    if (typeof materialQuantity !== 'number' || !Number.isFinite(materialQuantity) || materialQuantity <= 0 || materialQuantity > maxCost) {
-        return response.status(400).json({error: 'Material quantity must be greater than 0 and no more than 99,999,999.99 sq. ft.'});
-    }
-    if (typeof removalQuantity !== 'number' || !Number.isFinite(removalQuantity) || removalQuantity < 0 || removalQuantity > maxCost || removalQuantity * REMOVAL_RATE_PER_SQUARE_FOOT > maxCost) {
-        return response.status(400).json({error: 'Removal quantity is outside the supported range'});
+        const expectedQuantity = item.base_sqft === null
+            ? item.quantity
+            : item.base_sqft * (item.category === 'labor' ? 1 : 1 + item.waste_pct / 100);
+        if (Math.abs(expectedQuantity - item.quantity) > 0.02) {
+            return response.status(400).json({error: 'Line item quantity does not match base square footage and waste percentage'});
+        }
+        const expectedTotal = item.quantity * item.unit_price;
+        if (Math.abs(expectedTotal - item.line_total) > 0.02) {
+            return response.status(400).json({error: 'Line item total does not match quantity and unit price'});
+        }
     }
     if (!isValidDate(body.installation_date)) {
         return response.status(400).json({error: 'A valid quote installation date is required'});
     }
-    const total = body.material_cost * (1 + MATERIAL_WASTE_PERCENTAGE / 100) + removalQuantity * REMOVAL_RATE_PER_SQUARE_FOOT
-        + body.labor_cost + body.misc_cost + lineItems.reduce((sum, item) => sum + item.price, 0);
-    if (!Number.isFinite(total) || total < 0 || total > maxCost) {
+    const totals = {
+        estimated_material_cost: lineItems
+            .filter(item => item.category === 'material')
+            .reduce((sum, item) => sum + item.line_total, 0),
+        estimated_labor_cost: lineItems
+            .filter(item => item.category === 'labor')
+            .reduce((sum, item) => sum + item.line_total, 0),
+        total_extra_costs: lineItems
+            .filter(item => item.category === 'other')
+            .reduce((sum, item) => sum + item.line_total, 0),
+        total_discounts: lineItems
+            .filter(item => item.category === 'discount')
+            .reduce((sum, item) => sum + item.line_total, 0)
+    };
+    totals.final_estimated_total = totals.estimated_material_cost
+        + totals.estimated_labor_cost
+        + totals.total_extra_costs
+        + totals.total_discounts;
+    for (const [key, value] of Object.entries(totals)) {
+        if (!Number.isFinite(value) || value < (key === 'total_discounts' ? -MAX_QUOTE_AMOUNT : 0) || value > MAX_QUOTE_AMOUNT) {
+            return response.status(400).json({error: 'Quote totals are outside the supported range'});
+        }
+    }
+    if (totals.final_estimated_total < 0 || totals.final_estimated_total > MAX_QUOTE_AMOUNT) {
         return response.status(400).json({error: 'The quote total must be between 0 and 99,999,999.99'});
     }
 
     const db = dbService.getDbServiceInstance();
-    db.createQuote(requestId, body.material_cost, materialQuantity, removalQuantity, body.labor_cost, body.misc_cost, body.installation_date, expectedVersion, lineItems)
+    db.createQuote(requestId, body.installation_date, expectedVersion, totals, lineItems)
         .then(data => {
             if (!data) {
                 return response.status(404).json({error: 'Request not found'});
@@ -605,6 +707,9 @@ app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, (request, 
             }
             if (data.conflict === 'not_awaiting_anna') {
                 return response.status(409).json({error: 'The client must counter the current quote before a revision can be sent'});
+            }
+            if (data.conflict === 'invalid_line_item_room') {
+                return response.status(400).json({error: 'A line item references a room outside this request'});
             }
             if (data.conflict === 'counter_already_answered' || data.conflict === 'invalid_quote_state') {
                 return response.status(409).json({error: 'The request is not ready for a quote'});

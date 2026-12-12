@@ -1,7 +1,7 @@
 import { Link, useLoaderData } from 'react-router'
 import WorkspacePage from '../../components/WorkspacePage'
 import { clientRequestsLoader, type ClientRequestStatus } from '../../loaders/clientRequestsLoader'
-import { getMaterialWasteCost, getQuoteTotal } from '../../shared/quotePricing'
+import { getQuoteTotal } from '../../shared/quotePricing'
 
 const currency = new Intl.NumberFormat(undefined, {
   style: 'currency',
@@ -19,6 +19,7 @@ const requestStatusLabels: Record<ClientRequestStatus, string> = {
 
 function ClientDashboardPage() {
   const requests = useLoaderData<typeof clientRequestsLoader>()
+  const activeRequests = requests.filter((request) => request.status !== 'accepted')
 
   return (
     <WorkspacePage
@@ -28,11 +29,15 @@ function ClientDashboardPage() {
     >
       <p><Link className="button button-primary" to="/app/requests/new">Request work</Link></p>
       <p><Link className="button button-secondary" to="/app/orders">View your orders</Link></p>
-      {requests.length === 0 ? (
-        <p>You haven't submitted any requests yet.</p>
+      {activeRequests.length === 0 ? (
+        <p>
+          {requests.length === 0
+            ? "You haven't submitted any requests yet."
+            : 'All submitted requests have been accepted. View your orders for their details.'}
+        </p>
       ) : (
         <ul className="catalog-grid">
-          {requests.map((request) => (
+          {activeRequests.map((request) => (
             <li className="catalog-card" key={request.id}>
               <h2><Link to={`/app/requests/${request.id}`}>Request #{request.id}</Link></h2>
               <p>
@@ -52,41 +57,24 @@ function ClientDashboardPage() {
               {request.quote && (
                 <>
                   <p>
-                    Quote v{request.quote.version_number} estimated material quantity:
-                    {' '}{request.quote.material_quantity_sqft === null
-                      ? 'Not recorded'
-                      : `${Number(request.quote.material_quantity_sqft).toFixed(2)} sq. ft.`}
-                  </p>
-                  <p>
-                    Quote v{request.quote.version_number} material waste
-                    {' '}({Number(request.quote.material_waste_percentage).toFixed(2)}%): $
-                    {getMaterialWasteCost(request.quote).toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </p>
-                  <p>
-                    Quote v{request.quote.version_number} removal:
-                    {' '}{Number(request.quote.removal_quantity_sqft).toFixed(2)} sq. ft.
-                    {' '}(${Number(request.quote.removal_cost).toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })})
-                  </p>
-                  <p>
                     Proposed installation date:{' '}
                     {request.quote.installation_date
                       ? new Date(`${request.quote.installation_date}T00:00:00`).toLocaleDateString()
                       : 'Not specified'}
                   </p>
-                  {Number(request.quote.misc_cost) !== 0 && (
-                    <p>Miscellaneous/add-on amount: {currency.format(Number(request.quote.misc_cost))}</p>
-                  )}
                   {request.quote.line_items.map((item) => (
-                    <p key={item.id}>{item.note || 'Unlabeled item'}: {currency.format(Number(item.price))}</p>
+                    <p key={item.id}>
+                      {item.description} ({item.category}): {Number(item.quantity).toFixed(2)} {item.unit}
+                      {' '}x {currency.format(Number(item.unit_price))} = {currency.format(Number(item.line_total))}
+                    </p>
                   ))}
+                  <p>Estimated material cost: {currency.format(Number(request.quote.estimated_material_cost))}</p>
+                  <p>Estimated labor cost: {currency.format(Number(request.quote.estimated_labor_cost))}</p>
+                  <p>Total extra costs: {currency.format(Number(request.quote.total_extra_costs))}</p>
+                  <p>Total discounts: {currency.format(Number(request.quote.total_discounts))}</p>
                   <p>
-                    Quote v{request.quote.version_number} total: {currency.format(getQuoteTotal(request.quote))}
+                    Quote v{request.quote.version_number} final estimated total:{' '}
+                    {currency.format(getQuoteTotal(request.quote))}
                   </p>
                 </>
               )}

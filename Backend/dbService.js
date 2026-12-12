@@ -5,8 +5,6 @@ const dotenv = require('dotenv');
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const {getPhotoMimeType} = require('./photoUtils');
-const MATERIAL_WASTE_PERCENTAGE = 10;
-const REMOVAL_RATE_PER_SQUARE_FOOT = 15;
 const ORDER_STATUS_TRANSITIONS = {
    scheduled: ['completed', 'cancelled'],
    completed: [],
@@ -110,7 +108,23 @@ class DbService{
       }
       const placeholders = quoteIds.map(() => '?').join(', ');
       const rows = await new Promise((resolve, reject) => {
-         const query = `SELECT id, quote_id, note, price FROM line_items WHERE quote_id IN (${placeholders}) ORDER BY id;`;
+         const query = `
+            SELECT
+               id,
+               quote_id,
+               room_id,
+               category,
+               description,
+               base_sqft,
+               waste_pct,
+               quantity,
+               unit,
+               unit_price,
+               line_total
+            FROM line_items
+            WHERE quote_id IN (${placeholders})
+            ORDER BY id;
+         `;
          connection.query(query, quoteIds, (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
@@ -122,7 +136,18 @@ class DbService{
          if (!lineItemsByQuoteId.has(quoteId)) {
             lineItemsByQuoteId.set(quoteId, []);
          }
-         lineItemsByQuoteId.get(quoteId).push({id: row.id, note: row.note, price: row.price});
+         lineItemsByQuoteId.get(quoteId).push({
+            id: row.id,
+            room_id: row.room_id === null ? null : Number(row.room_id),
+            category: row.category,
+            description: row.description,
+            base_sqft: row.base_sqft,
+            waste_pct: row.waste_pct,
+            quantity: row.quantity,
+            unit: row.unit,
+            unit_price: row.unit_price,
+            line_total: row.line_total
+         });
       }
       return lineItemsByQuoteId;
    }
@@ -131,7 +156,33 @@ class DbService{
       const ownerCondition = clientId === null ? '' : ' AND r.client_id = ?';
       const values = clientId === null ? [] : [clientId];
       const rows = await new Promise((resolve, reject) => {
-         const query = `SELECT o.id AS order_id, o.status, DATE_FORMAT(o.install_date, '%Y-%m-%d') AS install_date, DATE_FORMAT(o.completion_date, '%Y-%m-%d') AS completion_date, r.id AS request_id, r.address, c.firstname AS first_name, c.lastname AS last_name, q.id AS quote_id, q.version_number, q.material_cost, q.material_quantity_sqft, q.material_waste_percentage, q.removal_quantity_sqft, q.removal_cost, q.labor_cost, q.misc_cost FROM orders o JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id JOIN clients c ON c.id = r.client_id WHERE cr.response = 'accepted'${ownerCondition} ORDER BY o.id DESC;`;
+         const query = `
+            SELECT
+               o.id AS order_id,
+               o.status,
+               DATE_FORMAT(o.install_date, '%Y-%m-%d') AS install_date,
+               DATE_FORMAT(o.completion_date, '%Y-%m-%d') AS completion_date,
+               r.id AS request_id,
+               r.address,
+               c.firstname AS first_name,
+               c.lastname AS last_name,
+               q.id AS quote_id,
+               q.version_number,
+               q.installation_date,
+               q.estimated_material_cost,
+               q.estimated_labor_cost,
+               q.total_extra_costs,
+               q.total_discounts,
+               q.final_estimated_total
+            FROM orders o
+            JOIN client_responses cr ON cr.id = o.client_response_id
+            JOIN quotes q ON q.id = cr.quote_id
+            JOIN anna_request_responses ar ON ar.id = q.request_response_id
+            JOIN requests r ON r.id = ar.request_id
+            JOIN clients c ON c.id = r.client_id
+            WHERE cr.response = 'accepted'${ownerCondition}
+            ORDER BY o.id DESC;
+         `;
          connection.query(query, values, (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
@@ -151,36 +202,55 @@ class DbService{
          quote: {
             id: row.quote_id,
             version_number: row.version_number,
-            material_cost: row.material_cost,
-            material_quantity_sqft: row.material_quantity_sqft,
-            material_waste_percentage: row.material_waste_percentage,
-            removal_quantity_sqft: row.removal_quantity_sqft,
-            removal_cost: row.removal_cost,
-            labor_cost: row.labor_cost,
-            misc_cost: row.misc_cost,
+            installation_date: row.installation_date,
+            estimated_material_cost: row.estimated_material_cost,
+            estimated_labor_cost: row.estimated_labor_cost,
+            total_extra_costs: row.total_extra_costs,
+            total_discounts: row.total_discounts,
+            final_estimated_total: row.final_estimated_total,
             line_items: lineItemsByQuoteId.get(Number(row.quote_id)) || []
          }
       }));
    }
 
-   async ensureBillsForCompletedOrders(clientId = null){
-      const ownerCondition = clientId === null ? '' : ' AND r.client_id = ?';
-      const values = clientId === null ? [] : [clientId];
-      const rows = await queryPool(
-         `SELECT o.id FROM orders o JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id WHERE o.status = 'completed' AND cr.response = 'accepted'${ownerCondition} AND NOT EXISTS (SELECT 1 FROM bills b WHERE b.order_id = o.id) ORDER BY o.id;`,
-         values
-      );
-      for (const row of rows) {
-         await this.createBill(Number(row.id));
-      }
-   }
-
    async getBills(clientId = null){
-      await this.ensureBillsForCompletedOrders(clientId);
       const ownerCondition = clientId === null ? '' : ' AND r.client_id = ?';
       const values = clientId === null ? [] : [clientId];
       const rows = await queryPool(
-         `SELECT b.id, b.order_id, b.status, b.total, b.version_number, DATE_FORMAT(b.issued_at, '%Y-%m-%d %H:%i:%s') AS issued_at, DATE_FORMAT(b.due_date, '%Y-%m-%d') AS due_date, CASE WHEN b.status IN ('issued', 'disputed') AND DATE_ADD(b.issued_at, INTERVAL 7 DAY) <= NOW() THEN 1 ELSE 0 END AS is_overdue, r.address, c.id AS client_id, c.firstname AS first_name, c.lastname AS last_name, CASE WHEN c.credit_card_number IS NULL OR c.credit_card_number = '' THEN 0 ELSE 1 END AS has_saved_card FROM bills b JOIN orders o ON o.id = b.order_id JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id JOIN clients c ON c.id = r.client_id WHERE cr.response = 'accepted'${ownerCondition} ORDER BY b.order_id DESC, b.version_number DESC;`,
+         `
+            SELECT
+               b.id,
+               b.order_id,
+               b.status,
+               b.total,
+               b.version_number,
+               DATE_FORMAT(b.issued_at, '%Y-%m-%d %H:%i:%s') AS issued_at,
+               DATE_FORMAT(b.due_date, '%Y-%m-%d') AS due_date,
+               CASE
+                  WHEN b.status IN ('issued', 'disputed')
+                   AND DATE_ADD(b.issued_at, INTERVAL 7 DAY) <= NOW()
+                  THEN 1
+                  ELSE 0
+               END AS is_overdue,
+               r.address,
+               c.id AS client_id,
+               c.firstname AS first_name,
+               c.lastname AS last_name,
+               CASE
+                  WHEN c.credit_card_number IS NULL OR c.credit_card_number = ''
+                  THEN 0
+                  ELSE 1
+               END AS has_saved_card
+            FROM bills b
+            JOIN orders o ON o.id = b.order_id
+            JOIN client_responses cr ON cr.id = o.client_response_id
+            JOIN quotes q ON q.id = cr.quote_id
+            JOIN anna_request_responses ar ON ar.id = q.request_response_id
+            JOIN requests r ON r.id = ar.request_id
+            JOIN clients c ON c.id = r.client_id
+            WHERE cr.response = 'accepted'${ownerCondition}
+            ORDER BY b.order_id DESC, b.version_number DESC;
+         `,
          values
       );
 
@@ -192,15 +262,51 @@ class DbService{
       const placeholders = billIds.map(() => '?').join(', ');
       const [adjustments, responses, payments] = await Promise.all([
          queryPool(
-            `SELECT id, bill_id, description, adjustment_type, amount, client_approved, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at FROM bill_adjustments WHERE bill_id IN (${placeholders}) ORDER BY id;`,
+            `
+               SELECT
+                  id,
+                  bill_id,
+                  description,
+                  adjustment_type,
+                  amount,
+                  client_approved,
+                  DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+               FROM bill_adjustments
+               WHERE bill_id IN (${placeholders})
+               ORDER BY id;
+            `,
             billIds
          ),
          queryPool(
-            `SELECT id, bill_id, actor, response_type, note, parent_response_id, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at FROM bill_responses WHERE bill_id IN (${placeholders}) ORDER BY id;`,
+            `
+               SELECT
+                  id,
+                  bill_id,
+                  actor,
+                  response_type,
+                  note,
+                  parent_response_id,
+                  DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+               FROM bill_responses
+               WHERE bill_id IN (${placeholders})
+               ORDER BY id;
+            `,
             billIds
          ),
          queryPool(
-            `SELECT id, bill_id, amount, status, payment_reference, card_last_four, DATE_FORMAT(paid_at, '%Y-%m-%d %H:%i:%s') AS paid_at FROM payments WHERE bill_id IN (${placeholders}) ORDER BY id;`,
+            `
+               SELECT
+                  id,
+                  bill_id,
+                  amount,
+                  status,
+                  payment_reference,
+                  card_last_four,
+                  DATE_FORMAT(paid_at, '%Y-%m-%d %H:%i:%s') AS paid_at
+               FROM payments
+               WHERE bill_id IN (${placeholders})
+               ORDER BY id;
+            `,
             billIds
          )
       ]);
@@ -259,10 +365,28 @@ class DbService{
       }));
    }
 
-   async createBill(orderId){
+   async getBill(billId, clientId = null){
+      const bills = await this.getBills(clientId);
+      return bills.find(bill => bill.id === billId) || null;
+   }
+
+   async createBill(orderId, adjustment = null){
       return withTransaction(async query => {
          const orderRows = await query(
-            "SELECT o.id, o.status, q.id AS quote_id, q.version_number, q.material_cost, q.material_waste_percentage, q.removal_cost, q.labor_cost, q.misc_cost FROM orders o JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id WHERE o.id = ? AND cr.response = 'accepted' FOR UPDATE;",
+            `
+               SELECT
+                  o.id,
+                  o.status,
+                  q.id AS quote_id,
+                  q.version_number,
+                  q.final_estimated_total
+               FROM orders o
+               JOIN client_responses cr ON cr.id = o.client_response_id
+               JOIN quotes q ON q.id = cr.quote_id
+               WHERE o.id = ?
+                 AND cr.response = 'accepted'
+               FOR UPDATE;
+            `,
             [orderId]
          );
          if (orderRows.length === 0) return null;
@@ -272,26 +396,64 @@ class DbService{
          if (existingBills.length > 0) return {conflict: 'bill_already_exists'};
 
          const order = orderRows[0];
-         const lineItems = await query("SELECT price FROM line_items WHERE quote_id = ?;", [order.quote_id]);
-         const materialCostCents = Math.round(Number(order.material_cost) * 100);
-         const wasteCostCents = Math.round(Number(order.material_cost) * Number(order.material_waste_percentage));
-         const removalCostCents = Math.round(Number(order.removal_cost) * 100);
-         const laborCostCents = Math.round(Number(order.labor_cost) * 100);
-         const miscCostCents = Math.round(Number(order.misc_cost) * 100);
-         const lineItemCents = lineItems.reduce((sum, item) => sum + Math.round(Number(item.price) * 100), 0);
-         const totalCents = materialCostCents + wasteCostCents + removalCostCents + laborCostCents + miscCostCents + lineItemCents;
+         const baseTotalCents = Math.round(Number(order.final_estimated_total) * 100);
+         const adjustmentCents = adjustment === null
+            ? 0
+            : Math.round(Number(adjustment.amount) * 100)
+               * (adjustment.adjustment_type === 'charge' ? 1 : -1);
+         const totalCents = baseTotalCents + adjustmentCents;
          if (!Number.isSafeInteger(totalCents) || totalCents < 0 || totalCents > 9999999999) {
-            throw new Error('Accepted quote total is outside the supported billing range');
+            return {conflict: 'invalid_adjustment_total'};
          }
 
          const billResult = await query(
-            "INSERT INTO bills (order_id, status, total, version_number, issued_at, due_date) VALUES (?, 'issued', ?, 1, NOW(), CURDATE());",
+            `
+               INSERT INTO bills (
+                  order_id,
+                  status,
+                  total,
+                  version_number,
+                  issued_at,
+                  due_date
+               )
+               VALUES (?, 'issued', ?, 1, NOW(), CURDATE());
+            `,
             [orderId, (totalCents / 100).toFixed(2)]
          );
          await query(
-            "INSERT INTO bill_adjustments (bill_id, description, adjustment_type, amount, client_approved) VALUES (?, ?, 'base', ?, TRUE);",
-            [billResult.insertId, `Accepted quote v${order.version_number}`, (totalCents / 100).toFixed(2)]
+            `
+               INSERT INTO bill_adjustments (
+                  bill_id,
+                  description,
+                  adjustment_type,
+                  amount,
+                  client_approved
+               )
+               VALUES (?, ?, 'base', ?, TRUE);
+            `,
+            [billResult.insertId, `Accepted quote v${order.version_number}`, (baseTotalCents / 100).toFixed(2)]
          );
+         if (adjustment !== null) {
+            await query(
+               `
+                  INSERT INTO bill_adjustments (
+                     bill_id,
+                     description,
+                     adjustment_type,
+                     amount,
+                     client_approved
+                  )
+                  VALUES (?, ?, ?, ?, ?);
+               `,
+               [
+                  billResult.insertId,
+                  adjustment.description,
+                  adjustment.adjustment_type,
+                  (adjustmentCents / 100).toFixed(2),
+                  adjustment.client_approved
+               ]
+            );
+         }
          return {id: billResult.insertId, order_id: orderId, status: 'issued', total: (totalCents / 100).toFixed(2), version_number: 1};
       });
    }
@@ -299,7 +461,19 @@ class DbService{
    async disputeBill(billId, clientId, note){
       return withTransaction(async query => {
          const billRows = await query(
-            "SELECT b.id, b.status FROM bills b JOIN orders o ON o.id = b.order_id JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id WHERE b.id = ? AND r.client_id = ? AND cr.response = 'accepted' FOR UPDATE;",
+            `
+               SELECT b.id, b.status
+               FROM bills b
+               JOIN orders o ON o.id = b.order_id
+               JOIN client_responses cr ON cr.id = o.client_response_id
+               JOIN quotes q ON q.id = cr.quote_id
+               JOIN anna_request_responses ar ON ar.id = q.request_response_id
+               JOIN requests r ON r.id = ar.request_id
+               WHERE b.id = ?
+                 AND r.client_id = ?
+                 AND cr.response = 'accepted'
+               FOR UPDATE;
+            `,
             [billId, clientId]
          );
          if (billRows.length === 0) return null;
@@ -329,7 +503,15 @@ class DbService{
          if (bill.status !== 'issued' && bill.status !== 'disputed') return {conflict: 'bill_not_editable'};
 
          const disputes = await query(
-            "SELECT id, client_response_id FROM disputes WHERE bill_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1 FOR UPDATE;",
+            `
+               SELECT id, client_response_id
+               FROM disputes
+               WHERE bill_id = ?
+                 AND status = 'open'
+               ORDER BY id DESC
+               LIMIT 1
+               FOR UPDATE;
+            `,
             [billId]
          );
          const parentResponseId = disputes.length > 0 ? disputes[0].client_response_id : null;
@@ -348,12 +530,29 @@ class DbService{
          }
 
          await query(
-            "INSERT INTO bill_responses (bill_id, actor, response_type, note, parent_response_id) VALUES (?, 'anna', ?, ?, ?);",
+            `
+               INSERT INTO bill_responses (
+                  bill_id,
+                  actor,
+                  response_type,
+                  note,
+                  parent_response_id
+               )
+               VALUES (?, 'anna', ?, ?, ?);
+            `,
             [billId, responseType, note, parentResponseId]
          );
 
          if (disputes.length > 0) {
-            await query("UPDATE disputes SET status = 'responded', responded_at = NOW() WHERE id = ?;", [disputes[0].id]);
+            await query(
+               `
+                  UPDATE disputes
+                  SET status = 'responded',
+                      responded_at = NOW()
+                  WHERE id = ?;
+               `,
+               [disputes[0].id]
+            );
          }
 
          if (responseType === 'explanation') {
@@ -369,15 +568,50 @@ class DbService{
          );
          const nextVersion = Number(versionRows[0].latest_version) + 1;
          const revisedBill = await query(
-            "INSERT INTO bills (order_id, status, total, version_number, issued_at, due_date) VALUES (?, 'issued', ?, ?, NOW(), CURDATE());",
+            `
+               INSERT INTO bills (
+                  order_id,
+                  status,
+                  total,
+                  version_number,
+                  issued_at,
+                  due_date
+               )
+               VALUES (?, 'issued', ?, ?, NOW(), CURDATE());
+            `,
             [bill.order_id, (newTotalCents / 100).toFixed(2), nextVersion]
          );
          await query(
-            "INSERT INTO bill_adjustments (bill_id, description, adjustment_type, amount, client_approved) SELECT ?, description, adjustment_type, amount, client_approved FROM bill_adjustments WHERE bill_id = ?;",
+            `
+               INSERT INTO bill_adjustments (
+                  bill_id,
+                  description,
+                  adjustment_type,
+                  amount,
+                  client_approved
+               )
+               SELECT
+                  ?,
+                  description,
+                  adjustment_type,
+                  amount,
+                  client_approved
+               FROM bill_adjustments
+               WHERE bill_id = ?;
+            `,
             [revisedBill.insertId, billId]
          );
          await query(
-            "INSERT INTO bill_adjustments (bill_id, description, adjustment_type, amount, client_approved) VALUES (?, ?, ?, ?, ?);",
+            `
+               INSERT INTO bill_adjustments (
+                  bill_id,
+                  description,
+                  adjustment_type,
+                  amount,
+                  client_approved
+               )
+               VALUES (?, ?, ?, ?, ?);
+            `,
             [revisedBill.insertId, adjustment.description, responseType, (adjustmentCents / 100).toFixed(2), Boolean(adjustment.client_approved)]
          );
          await query("UPDATE bills SET status = 'superseded' WHERE id = ?;", [billId]);
@@ -394,12 +628,31 @@ class DbService{
    async payBill(billId, clientId){
       return withTransaction(async query => {
          const billRows = await query(
-            "SELECT b.id, b.total, b.status, c.credit_card_number FROM bills b JOIN orders o ON o.id = b.order_id JOIN client_responses cr ON cr.id = o.client_response_id JOIN quotes q ON q.id = cr.quote_id JOIN anna_request_responses ar ON ar.id = q.request_response_id JOIN requests r ON r.id = ar.request_id JOIN clients c ON c.id = r.client_id WHERE b.id = ? AND c.id = ? AND cr.response = 'accepted' FOR UPDATE;",
+            `
+               SELECT
+                  b.id,
+                  b.total,
+                  b.status,
+                  c.credit_card_number
+               FROM bills b
+               JOIN orders o ON o.id = b.order_id
+               JOIN client_responses cr ON cr.id = o.client_response_id
+               JOIN quotes q ON q.id = cr.quote_id
+               JOIN anna_request_responses ar ON ar.id = q.request_response_id
+               JOIN requests r ON r.id = ar.request_id
+               JOIN clients c ON c.id = r.client_id
+               WHERE b.id = ?
+                 AND c.id = ?
+                 AND cr.response = 'accepted'
+               FOR UPDATE;
+            `,
             [billId, clientId]
          );
          if (billRows.length === 0) return null;
          const bill = billRows[0];
-         if (bill.status !== 'issued') return {conflict: 'bill_not_payable'};
+         if (bill.status !== 'issued' && bill.status !== 'disputed') {
+            return {conflict: 'bill_not_payable'};
+         }
 
          const cardNumber = typeof bill.credit_card_number === 'string' ? bill.credit_card_number : '';
          const normalizedCardNumber = cardNumber.replace(/\D/g, '');
@@ -408,10 +661,31 @@ class DbService{
 
          const paymentReference = `DEMO-${crypto.randomBytes(12).toString('hex').toUpperCase()}`;
          const paymentResult = await query(
-            "INSERT INTO payments (bill_id, client_id, amount, status, payment_reference, card_last_four, paid_at) VALUES (?, ?, ?, 'succeeded', ?, ?, NOW());",
+            `
+               INSERT INTO payments (
+                  bill_id,
+                  client_id,
+                  amount,
+                  status,
+                  payment_reference,
+                  card_last_four,
+                  paid_at
+               )
+               VALUES (?, ?, ?, 'succeeded', ?, ?, NOW());
+            `,
             [billId, clientId, (totalCents / 100).toFixed(2), paymentReference, normalizedCardNumber.slice(-4) || null]
          );
          await query("UPDATE bills SET status = 'paid' WHERE id = ?;", [billId]);
+         await query(
+            `
+               UPDATE disputes
+               SET status = 'resolved',
+                   resolved_at = NOW()
+               WHERE bill_id = ?
+                 AND status IN ('open', 'responded');
+            `,
+            [billId]
+         );
          return {
             id: paymentResult.insertId,
             bill_id: billId,
@@ -475,7 +749,18 @@ class DbService{
             return {conflict: 'invalid_transition', current_status: currentStatus};
          }
 
-         await query("UPDATE orders SET status = ?, completion_date = CASE WHEN ? = 'completed' THEN NOW() ELSE NULL END WHERE id = ?;", [nextStatus, nextStatus, orderId]);
+         await query(
+            `
+               UPDATE orders
+               SET status = ?,
+                   completion_date = CASE
+                      WHEN ? = 'completed' THEN NOW()
+                      ELSE NULL
+                   END
+               WHERE id = ?;
+            `,
+            [nextStatus, nextStatus, orderId]
+         );
          await new Promise((resolve, reject) => {
             dbConnection.commit(err => {
                if(err) reject(new Error(err.message));
@@ -506,7 +791,19 @@ class DbService{
   async registerUser(email, password, firstname, lastname, credit_card_number, phone_number, address){
       const hashedPassword = await this.hashPassword(password);
       const result = await new Promise((resolve, reject) => {
-         const query = "INSERT INTO clients (email, password, firstname, lastname, credit_card_number, phone_number, address, signintime) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);";
+         const query = `
+            INSERT INTO clients (
+               email,
+               password,
+               firstname,
+               lastname,
+               credit_card_number,
+               phone_number,
+               address,
+               signintime
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL);
+         `;
          connection.query(query, [email, hashedPassword, firstname, lastname, credit_card_number, phone_number, address], (err, insertResult) => {
             if(err) reject(new Error(err.message));
             else resolve(insertResult);
@@ -553,7 +850,18 @@ class DbService{
 
          for (const room of rooms) {
             await query(
-               "INSERT INTO rooms (request_id, room_type, square_footage, catalog_id, material_current, preference_design, removal_required) VALUES (?, ?, ?, ?, ?, ?, ?);",
+               `
+                  INSERT INTO rooms (
+                     request_id,
+                     room_type,
+                     square_footage,
+                     catalog_id,
+                     material_current,
+                     preference_design,
+                     removal_required
+                  )
+                  VALUES (?, ?, ?, ?, ?, ?, ?);
+               `,
                [requestId, room.room_type, room.square_footage, room.catalog_id, room.material_current, room.preference_design, room.removal_required]
             );
          }
@@ -571,7 +879,27 @@ class DbService{
 
    async getCatalog(){
       const rows = await new Promise((resolve, reject) => {
-         const query = "SELECT c.id, c.product_name, f.type_name, m.name, c.color, p.unit_type, c.unit_price, c.product_width_dimension_inches, c.product_length_dimension_inches, c.square_footage_per_unit, c.description FROM catalog c, pricing_units p, floor_types f, manufacturers m WHERE c.floor_type_id = f.id AND c.manufacturer_id = m.id AND c.pricing_unit_id = p.id;";
+         const query = `
+            SELECT
+               c.id,
+               c.product_name,
+               f.type_name,
+               m.name,
+               c.color,
+               p.unit_type,
+               c.unit_price,
+               c.product_width_dimension_inches,
+               c.product_length_dimension_inches,
+               c.square_footage_per_unit,
+               c.description
+            FROM catalog c,
+                 pricing_units p,
+                 floor_types f,
+                 manufacturers m
+            WHERE c.floor_type_id = f.id
+              AND c.manufacturer_id = m.id
+              AND c.pricing_unit_id = p.id;
+         `;
          connection.query(query, (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
@@ -582,7 +910,36 @@ class DbService{
 
    async getRequests(){
       const rows = await new Promise((resolve, reject) => {
-         const query = "SELECT r.id, c.firstname AS first_name, c.lastname AS last_name, r.budget, r.notes, r.address, r.installation_date, CASE WHEN ar.response = 'rejected' THEN 'rejected' WHEN q.id IS NULL THEN 'pending' WHEN cr.response IS NULL THEN 'awaiting_client' WHEN cr.response = 'countered' THEN 'awaiting_anna' WHEN cr.response = 'accepted' THEN 'accepted' WHEN cr.response = 'declined' THEN 'declined' ELSE 'pending' END AS status FROM requests r JOIN clients c ON r.client_id = c.id LEFT JOIN (SELECT request_id, MAX(id) AS response_id FROM anna_request_responses GROUP BY request_id) latest_response ON latest_response.request_id = r.id LEFT JOIN anna_request_responses ar ON ar.id = latest_response.response_id LEFT JOIN quotes q ON q.request_response_id = ar.id LEFT JOIN client_responses cr ON cr.quote_id = q.id ORDER BY r.installation_date ASC, r.id DESC;";
+         const query = `
+            SELECT
+               r.id,
+               c.firstname AS first_name,
+               c.lastname AS last_name,
+               r.budget,
+               r.notes,
+               r.address,
+               r.installation_date,
+               CASE
+                  WHEN ar.response = 'rejected' THEN 'rejected'
+                  WHEN q.id IS NULL THEN 'pending'
+                  WHEN cr.response IS NULL THEN 'awaiting_client'
+                  WHEN cr.response = 'countered' THEN 'awaiting_anna'
+                  WHEN cr.response = 'accepted' THEN 'accepted'
+                  WHEN cr.response = 'declined' THEN 'declined'
+                  ELSE 'pending'
+               END AS status
+            FROM requests r
+            JOIN clients c ON r.client_id = c.id
+            LEFT JOIN (
+               SELECT request_id, MAX(id) AS response_id
+               FROM anna_request_responses
+               GROUP BY request_id
+            ) latest_response ON latest_response.request_id = r.id
+            LEFT JOIN anna_request_responses ar ON ar.id = latest_response.response_id
+            LEFT JOIN quotes q ON q.request_response_id = ar.id
+            LEFT JOIN client_responses cr ON cr.quote_id = q.id
+            ORDER BY r.installation_date ASC, r.id DESC;
+         `;
          connection.query(query, (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
@@ -593,7 +950,43 @@ class DbService{
 
    async getClientRequests(clientId){
       const rows = await new Promise((resolve, reject) => {
-         const query = "SELECT r.id, r.budget, r.address, DATE_FORMAT(r.installation_date, '%Y-%m-%d') AS installation_date, CASE WHEN ar.response = 'rejected' THEN 'rejected' WHEN q.id IS NULL THEN 'pending' WHEN cr.response IS NULL THEN 'awaiting_client' WHEN cr.response = 'countered' THEN 'awaiting_anna' WHEN cr.response = 'accepted' THEN 'accepted' WHEN cr.response = 'declined' THEN 'declined' ELSE 'pending' END AS status, rr.reason AS rejection_reason, q.id AS quote_id, q.version_number, q.material_cost, q.material_quantity_sqft, q.material_waste_percentage, q.removal_quantity_sqft, q.removal_cost, DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS quote_installation_date, q.labor_cost, q.misc_cost FROM requests r LEFT JOIN (SELECT request_id, MAX(id) AS response_id FROM anna_request_responses GROUP BY request_id) latest_response ON latest_response.request_id = r.id LEFT JOIN anna_request_responses ar ON ar.id = latest_response.response_id LEFT JOIN anna_request_rejection_responses rr ON rr.request_response_id = ar.id LEFT JOIN quotes q ON q.request_response_id = ar.id LEFT JOIN client_responses cr ON cr.quote_id = q.id WHERE r.client_id = ? ORDER BY r.installation_date ASC, r.id DESC;";
+         const query = `
+            SELECT
+               r.id,
+               r.budget,
+               r.address,
+               DATE_FORMAT(r.installation_date, '%Y-%m-%d') AS installation_date,
+               CASE
+                  WHEN ar.response = 'rejected' THEN 'rejected'
+                  WHEN q.id IS NULL THEN 'pending'
+                  WHEN cr.response IS NULL THEN 'awaiting_client'
+                  WHEN cr.response = 'countered' THEN 'awaiting_anna'
+                  WHEN cr.response = 'accepted' THEN 'accepted'
+                  WHEN cr.response = 'declined' THEN 'declined'
+                  ELSE 'pending'
+               END AS status,
+               rr.reason AS rejection_reason,
+               q.id AS quote_id,
+               q.version_number,
+               DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS quote_installation_date,
+               q.estimated_material_cost,
+               q.estimated_labor_cost,
+               q.total_extra_costs,
+               q.total_discounts,
+               q.final_estimated_total
+            FROM requests r
+            LEFT JOIN (
+               SELECT request_id, MAX(id) AS response_id
+               FROM anna_request_responses
+               GROUP BY request_id
+            ) latest_response ON latest_response.request_id = r.id
+            LEFT JOIN anna_request_responses ar ON ar.id = latest_response.response_id
+            LEFT JOIN anna_request_rejection_responses rr ON rr.request_response_id = ar.id
+            LEFT JOIN quotes q ON q.request_response_id = ar.id
+            LEFT JOIN client_responses cr ON cr.quote_id = q.id
+            WHERE r.client_id = ?
+            ORDER BY r.installation_date ASC, r.id DESC;
+         `;
          connection.query(query, [clientId], (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
@@ -603,11 +996,21 @@ class DbService{
       const quoteIds = rows.filter(row => row.quote_id !== null).map(row => Number(row.quote_id));
       const lineItemsByQuoteId = await this.getLineItemsForQuoteIds(quoteIds);
       return rows.map(row => {
-         const {quote_id, version_number, material_cost, material_quantity_sqft, material_waste_percentage, removal_quantity_sqft, removal_cost, quote_installation_date, labor_cost, misc_cost, rejection_reason, ...request} = row;
+         const {quote_id, version_number, quote_installation_date, estimated_material_cost, estimated_labor_cost, total_extra_costs, total_discounts, final_estimated_total, rejection_reason, ...request} = row;
          return {
             ...request,
             rejection: rejection_reason === null ? null : {reason: rejection_reason},
-            quote: quote_id === null ? null : {id: quote_id, version_number, material_cost, material_quantity_sqft, material_waste_percentage, removal_quantity_sqft, removal_cost, installation_date: quote_installation_date, labor_cost, misc_cost, line_items: lineItemsByQuoteId.get(Number(quote_id)) || []}
+            quote: quote_id === null ? null : {
+               id: quote_id,
+               version_number,
+               installation_date: quote_installation_date,
+               estimated_material_cost,
+               estimated_labor_cost,
+               total_extra_costs,
+               total_discounts,
+               final_estimated_total,
+               line_items: lineItemsByQuoteId.get(Number(quote_id)) || []
+            }
          };
       });
    }
@@ -615,7 +1018,20 @@ class DbService{
    async getRequestDetails(requestId, clientId = null){
       const requestRows = await new Promise((resolve, reject) => {
          const ownerCondition = clientId === null ? '' : ' AND r.client_id = ?';
-         const query = `SELECT r.id, c.firstname AS first_name, c.lastname AS last_name, r.budget, r.notes, r.address, DATE_FORMAT(r.installation_date, '%Y-%m-%d') AS installation_date FROM requests r JOIN clients c ON r.client_id = c.id WHERE r.id = ?${ownerCondition} LIMIT 1;`;
+         const query = `
+            SELECT
+               r.id,
+               c.firstname AS first_name,
+               c.lastname AS last_name,
+               r.budget,
+               r.notes,
+               r.address,
+               DATE_FORMAT(r.installation_date, '%Y-%m-%d') AS installation_date
+            FROM requests r
+            JOIN clients c ON r.client_id = c.id
+            WHERE r.id = ?${ownerCondition}
+            LIMIT 1;
+         `;
          const values = clientId === null ? [requestId] : [requestId, clientId];
          connection.query(query, values, (err, results) => {
             if(err) reject(new Error(err.message));
@@ -628,7 +1044,33 @@ class DbService{
       }
 
       const rooms = await new Promise((resolve, reject) => {
-         const query = "SELECT r.id, r.room_type, r.square_footage, r.material_current, r.preference_design, r.removal_required, c.id AS product_id, c.product_name, f.type_name, m.name AS manufacturer_name, c.color, p.unit_type, c.unit_price, c.product_width_dimension_inches, c.product_length_dimension_inches, c.square_footage_per_unit, c.description FROM rooms r LEFT JOIN catalog c ON r.catalog_id = c.id LEFT JOIN floor_types f ON c.floor_type_id = f.id LEFT JOIN manufacturers m ON c.manufacturer_id = m.id LEFT JOIN pricing_units p ON c.pricing_unit_id = p.id WHERE r.request_id = ? ORDER BY r.id;";
+         const query = `
+            SELECT
+               r.id,
+               r.room_type,
+               r.square_footage,
+               r.material_current,
+               r.preference_design,
+               r.removal_required,
+               c.id AS product_id,
+               c.product_name,
+               f.type_name,
+               m.name AS manufacturer_name,
+               c.color,
+               p.unit_type,
+               c.unit_price,
+               c.product_width_dimension_inches,
+               c.product_length_dimension_inches,
+               c.square_footage_per_unit,
+               c.description
+            FROM rooms r
+            LEFT JOIN catalog c ON r.catalog_id = c.id
+            LEFT JOIN floor_types f ON c.floor_type_id = f.id
+            LEFT JOIN manufacturers m ON c.manufacturer_id = m.id
+            LEFT JOIN pricing_units p ON c.pricing_unit_id = p.id
+            WHERE r.request_id = ?
+            ORDER BY r.id;
+         `;
          connection.query(query, [requestId], (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
@@ -650,7 +1092,18 @@ class DbService{
       });
 
       const rejectionRows = await new Promise((resolve, reject) => {
-         const query = "SELECT rr.reason, DATE_FORMAT(ar.date, '%Y-%m-%d %H:%i:%s') AS rejected_at FROM anna_request_responses ar JOIN anna_request_rejection_responses rr ON rr.request_response_id = ar.id WHERE ar.request_id = ? AND ar.response = 'rejected' ORDER BY ar.id DESC LIMIT 1;";
+         const query = `
+            SELECT
+               rr.reason,
+               DATE_FORMAT(ar.date, '%Y-%m-%d %H:%i:%s') AS rejected_at
+            FROM anna_request_responses ar
+            JOIN anna_request_rejection_responses rr
+              ON rr.request_response_id = ar.id
+            WHERE ar.request_id = ?
+              AND ar.response = 'rejected'
+            ORDER BY ar.id DESC
+            LIMIT 1;
+         `;
          connection.query(query, [requestId], (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
@@ -658,7 +1111,30 @@ class DbService{
       });
 
       const quoteRows = await new Promise((resolve, reject) => {
-         const query = "SELECT q.id, q.version_number, q.material_cost, q.material_quantity_sqft, q.material_waste_percentage, q.removal_quantity_sqft, q.removal_cost, DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS quote_installation_date, q.labor_cost, q.misc_cost, DATE_FORMAT(ar.date, '%Y-%m-%d %H:%i:%s') AS created_at, cr.response AS client_response, DATE_FORMAT(cr.date, '%Y-%m-%d %H:%i:%s') AS client_response_date, cp.id AS counter_proposal_id, cp.note AS counter_note, cp.material_cost AS counter_material_cost, cp.material_quantity_sqft AS counter_material_quantity_sqft, cp.removal_quantity_sqft AS counter_removal_quantity_sqft, DATE_FORMAT(cp.installation_date, '%Y-%m-%d') AS counter_installation_date, cp.labor_cost AS counter_labor_cost, cp.misc_cost AS counter_misc_cost FROM quotes q JOIN anna_request_responses ar ON q.request_response_id = ar.id LEFT JOIN client_responses cr ON cr.quote_id = q.id LEFT JOIN counter_proposals cp ON cp.client_response_id = cr.id WHERE ar.request_id = ? AND ar.response = 'quoted' ORDER BY q.version_number, q.id;";
+         const query = `
+            SELECT
+               q.id,
+               q.version_number,
+               DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS quote_installation_date,
+               q.estimated_material_cost,
+               q.estimated_labor_cost,
+               q.total_extra_costs,
+               q.total_discounts,
+               q.final_estimated_total,
+               DATE_FORMAT(ar.date, '%Y-%m-%d %H:%i:%s') AS created_at,
+               cr.response AS client_response,
+               DATE_FORMAT(cr.date, '%Y-%m-%d %H:%i:%s') AS client_response_date,
+               cp.id AS counter_proposal_id,
+               cp.note AS counter_note,
+               cp.suggested_price AS counter_suggested_price
+            FROM quotes q
+            JOIN anna_request_responses ar ON q.request_response_id = ar.id
+            LEFT JOIN client_responses cr ON cr.quote_id = q.id
+            LEFT JOIN counter_proposals cp ON cp.client_response_id = cr.id
+            WHERE ar.request_id = ?
+              AND ar.response = 'quoted'
+            ORDER BY q.version_number, q.id;
+         `;
          connection.query(query, [requestId], (err, results) => {
             if(err) reject(new Error(err.message));
             else resolve(results);
@@ -670,14 +1146,12 @@ class DbService{
       const quoteHistory = quoteRows.map(row => ({
          id: row.id,
          version_number: row.version_number,
-         material_cost: row.material_cost,
-         material_quantity_sqft: row.material_quantity_sqft,
-         material_waste_percentage: row.material_waste_percentage,
-         removal_quantity_sqft: row.removal_quantity_sqft,
-         removal_cost: row.removal_cost,
          installation_date: row.quote_installation_date,
-         labor_cost: row.labor_cost,
-         misc_cost: row.misc_cost,
+         estimated_material_cost: row.estimated_material_cost,
+         estimated_labor_cost: row.estimated_labor_cost,
+         total_extra_costs: row.total_extra_costs,
+         total_discounts: row.total_discounts,
+         final_estimated_total: row.final_estimated_total,
          line_items: lineItemsByQuoteId.get(Number(row.id)) || [],
          created_at: row.created_at,
          client_response: row.client_response === null ? null : {
@@ -687,12 +1161,7 @@ class DbService{
          counter_proposal: row.counter_proposal_id === null ? null : {
             id: row.counter_proposal_id,
             note: row.counter_note,
-            material_cost: row.counter_material_cost,
-            material_quantity_sqft: row.counter_material_quantity_sqft,
-            removal_quantity_sqft: row.counter_removal_quantity_sqft,
-            installation_date: row.counter_installation_date,
-            labor_cost: row.counter_labor_cost,
-            misc_cost: row.counter_misc_cost
+            suggested_price: row.counter_suggested_price
          }
       }));
       const currentQuote = quoteHistory[quoteHistory.length - 1] || null;
@@ -712,14 +1181,12 @@ class DbService{
       const quote = currentQuote ? {
          id: currentQuote.id,
          version_number: currentQuote.version_number,
-         material_cost: currentQuote.material_cost,
-         material_quantity_sqft: currentQuote.material_quantity_sqft,
-         material_waste_percentage: currentQuote.material_waste_percentage,
-         removal_quantity_sqft: currentQuote.removal_quantity_sqft,
-         removal_cost: currentQuote.removal_cost,
          installation_date: currentQuote.installation_date,
-         labor_cost: currentQuote.labor_cost,
-         misc_cost: currentQuote.misc_cost,
+         estimated_material_cost: currentQuote.estimated_material_cost,
+         estimated_labor_cost: currentQuote.estimated_labor_cost,
+         total_extra_costs: currentQuote.total_extra_costs,
+         total_discounts: currentQuote.total_discounts,
+         final_estimated_total: currentQuote.final_estimated_total,
          line_items: currentQuote.line_items
       } : null;
       return {
@@ -752,7 +1219,7 @@ class DbService{
       };
    }
 
-   async createQuote(requestId, materialCost, materialQuantity, removalQuantity, laborCost, miscCost, installationDate, expectedVersion, lineItems = []){
+   async createQuote(requestId, installationDate, expectedVersion, totals, lineItems = []){
       const dbConnection = await new Promise((resolve, reject) => {
          connection.getConnection((err, acquiredConnection) => {
             if(err) reject(new Error(err.message));
@@ -792,13 +1259,38 @@ class DbService{
             return null;
          }
 
-         const existingRejection = await query("SELECT id FROM anna_request_responses WHERE request_id = ? AND response = 'rejected' LIMIT 1;", [requestId]);
+         const existingRejection = await query(
+            `
+               SELECT id
+               FROM anna_request_responses
+               WHERE request_id = ?
+                 AND response = 'rejected'
+               LIMIT 1;
+            `,
+            [requestId]
+         );
          if (existingRejection.length > 0) {
             await rollback();
             return {conflict: 'already_rejected'};
          }
 
-         const currentQuoteRows = await query("SELECT q.id, q.version_number, cr.response AS client_response, cp.id AS counter_proposal_id FROM quotes q JOIN anna_request_responses ar ON q.request_response_id = ar.id LEFT JOIN client_responses cr ON cr.quote_id = q.id LEFT JOIN counter_proposals cp ON cp.client_response_id = cr.id WHERE ar.request_id = ? ORDER BY q.version_number DESC, q.id DESC LIMIT 1;", [requestId]);
+         const currentQuoteRows = await query(
+            `
+               SELECT
+                  q.id,
+                  q.version_number,
+                  cr.response AS client_response,
+                  cp.id AS counter_proposal_id
+               FROM quotes q
+               JOIN anna_request_responses ar ON q.request_response_id = ar.id
+               LEFT JOIN client_responses cr ON cr.quote_id = q.id
+               LEFT JOIN counter_proposals cp ON cp.client_response_id = cr.id
+               WHERE ar.request_id = ?
+               ORDER BY q.version_number DESC, q.id DESC
+               LIMIT 1;
+            `,
+            [requestId]
+         );
          const currentQuote = currentQuoteRows[0] || null;
          const currentVersion = currentQuote ? Number(currentQuote.version_number) : 0;
          if (currentVersion !== expectedVersion) {
@@ -813,28 +1305,116 @@ class DbService{
                return {conflict: 'not_awaiting_anna'};
             }
 
-            const existingAnswer = await query("SELECT id FROM anna_request_responses WHERE counter_proposal_id = ? LIMIT 1;", [currentQuote.counter_proposal_id]);
+            const existingAnswer = await query(
+               `
+                  SELECT id
+                  FROM anna_request_responses
+                  WHERE counter_proposal_id = ?
+                  LIMIT 1;
+               `,
+               [currentQuote.counter_proposal_id]
+            );
             if (existingAnswer.length > 0) {
                await rollback();
                return {conflict: 'counter_already_answered'};
             }
             counterProposalId = currentQuote.counter_proposal_id;
          } else {
-            const existingResponses = await query("SELECT id FROM anna_request_responses WHERE request_id = ? LIMIT 1;", [requestId]);
+            const existingResponses = await query(
+               `
+                  SELECT id
+                  FROM anna_request_responses
+                  WHERE request_id = ?
+                  LIMIT 1;
+               `,
+               [requestId]
+            );
             if (existingResponses.length > 0) {
                await rollback();
                return {conflict: 'invalid_quote_state'};
             }
          }
 
-         const responseResult = await query("INSERT INTO anna_request_responses (request_id, date, response, counter_proposal_id) VALUES (?, NOW(), 'quoted', ?);", [requestId, counterProposalId]);
+         const roomRows = await query(
+            "SELECT id FROM rooms WHERE request_id = ?;",
+            [requestId]
+         );
+         const requestRoomIds = new Set(roomRows.map(row => Number(row.id)));
+         if (lineItems.some(item => item.room_id !== null && !requestRoomIds.has(item.room_id))) {
+            await rollback();
+            return {conflict: 'invalid_line_item_room'};
+         }
+
+         const responseResult = await query(
+            `
+               INSERT INTO anna_request_responses (
+                  request_id,
+                  date,
+                  response,
+                  counter_proposal_id
+               )
+               VALUES (?, NOW(), 'quoted', ?);
+            `,
+            [requestId, counterProposalId]
+         );
          const nextVersion = currentVersion + 1;
-         const removalCost = Number((removalQuantity * REMOVAL_RATE_PER_SQUARE_FOOT).toFixed(2));
-         const quoteResult = await query("INSERT INTO quotes (request_response_id, material_cost, material_quantity_sqft, material_waste_percentage, removal_quantity_sqft, removal_cost, installation_date, labor_cost, misc_cost, version_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", [responseResult.insertId, materialCost, materialQuantity, MATERIAL_WASTE_PERCENTAGE, removalQuantity, removalCost, installationDate, laborCost, miscCost, nextVersion]);
+         const quoteResult = await query(
+            `
+               INSERT INTO quotes (
+                  request_response_id,
+                  installation_date,
+                  estimated_material_cost,
+                  estimated_labor_cost,
+                  total_extra_costs,
+                  total_discounts,
+                  final_estimated_total,
+                  version_number
+               )
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+            `,
+            [
+               responseResult.insertId,
+               installationDate,
+               totals.estimated_material_cost,
+               totals.estimated_labor_cost,
+               totals.total_extra_costs,
+               totals.total_discounts,
+               totals.final_estimated_total,
+               nextVersion
+            ]
+         );
          const insertedLineItems = [];
          for (const item of lineItems) {
-            const lineItemResult = await query("INSERT INTO line_items (quote_id, note, price) VALUES (?, ?, ?);", [quoteResult.insertId, item.note, item.price]);
-            insertedLineItems.push({id: lineItemResult.insertId, note: item.note, price: item.price});
+            const lineItemResult = await query(
+               `
+                  INSERT INTO line_items (
+                     quote_id,
+                     room_id,
+                     category,
+                     description,
+                     base_sqft,
+                     waste_pct,
+                     quantity,
+                     unit,
+                     unit_price,
+                     line_total
+                  )
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+               `,
+               [
+                  quoteResult.insertId,
+                  item.room_id,
+                  item.category,
+                  item.description,
+                  item.base_sqft,
+                  item.waste_pct,
+                  item.quantity,
+                  item.unit,
+                  item.unit_price,
+                  item.line_total
+               ]
+            );
+            insertedLineItems.push({id: lineItemResult.insertId, ...item});
          }
 
          await new Promise((resolve, reject) => {
@@ -845,7 +1425,13 @@ class DbService{
          });
          transactionStarted = false;
 
-         return {id: quoteResult.insertId, version_number: nextVersion, material_cost: materialCost, material_quantity_sqft: materialQuantity, material_waste_percentage: MATERIAL_WASTE_PERCENTAGE, removal_quantity_sqft: removalQuantity, removal_cost: removalCost, installation_date: installationDate, labor_cost: laborCost, misc_cost: miscCost, line_items: insertedLineItems};
+         return {
+            id: quoteResult.insertId,
+            version_number: nextVersion,
+            installation_date: installationDate,
+            ...totals,
+            line_items: insertedLineItems
+         };
       } catch (error) {
          if (transactionStarted) {
             await rollback();
@@ -890,13 +1476,35 @@ class DbService{
          });
          transactionStarted = true;
 
-         const requestRows = await query("SELECT id FROM requests WHERE id = ? AND client_id = ? FOR UPDATE;", [requestId, clientId]);
+         const requestRows = await query(
+            `
+               SELECT id
+               FROM requests
+               WHERE id = ?
+                 AND client_id = ?
+               FOR UPDATE;
+            `,
+            [requestId, clientId]
+         );
          if (requestRows.length === 0) {
             await rollback();
             return null;
          }
 
-         const currentQuoteRows = await query("SELECT q.id, DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS installation_date FROM quotes q JOIN anna_request_responses ar ON q.request_response_id = ar.id WHERE ar.request_id = ? AND ar.response = 'quoted' ORDER BY q.version_number DESC, q.id DESC LIMIT 1;", [requestId]);
+         const currentQuoteRows = await query(
+            `
+               SELECT
+                  q.id,
+                  DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS installation_date
+               FROM quotes q
+               JOIN anna_request_responses ar ON q.request_response_id = ar.id
+               WHERE ar.request_id = ?
+                 AND ar.response = 'quoted'
+               ORDER BY q.version_number DESC, q.id DESC
+               LIMIT 1;
+            `,
+            [requestId]
+         );
          if (currentQuoteRows.length === 0 || Number(currentQuoteRows[0].id) !== quoteId) {
             await rollback();
             return {conflict: 'stale_quote'};
@@ -908,27 +1516,42 @@ class DbService{
             return {conflict: 'already_responded'};
          }
 
-         const responseResult = await query("INSERT INTO client_responses (quote_id, response, date) VALUES (?, ?, NOW());", [quoteId, response]);
+         const responseResult = await query(
+            `
+               INSERT INTO client_responses (quote_id, response, date)
+               VALUES (?, ?, NOW());
+            `,
+            [quoteId, response]
+         );
          let counterProposalId = null;
          let orderId = null;
 
          if (response === 'countered') {
-            const proposalResult = await query("INSERT INTO counter_proposals (client_response_id, note, material_cost, material_quantity_sqft, removal_quantity_sqft, installation_date, labor_cost, misc_cost, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW());", [
-               responseResult.insertId,
-               counterProposal.note,
-               counterProposal.material_cost,
-               counterProposal.material_quantity_sqft,
-               counterProposal.removal_quantity_sqft,
-               counterProposal.installation_date,
-               counterProposal.labor_cost,
-               counterProposal.misc_cost
-            ]);
+            const proposalResult = await query(
+               `
+                  INSERT INTO counter_proposals (
+                     client_response_id,
+                     note,
+                     suggested_price,
+                     date
+                  )
+                  VALUES (?, ?, ?, NOW());
+               `,
+               [
+                  responseResult.insertId,
+                  counterProposal.note,
+                  counterProposal.suggested_price
+               ]
+            );
             counterProposalId = proposalResult.insertId;
          } else if (response === 'accepted') {
-            const orderResult =             await query("INSERT INTO orders (client_response_id, install_date) VALUES (?, ?);", [
-               responseResult.insertId,
-               currentQuoteRows[0].installation_date ? `${currentQuoteRows[0].installation_date} 00:00:00` : null
-            ]);
+            const orderResult = await query(
+               "INSERT INTO orders (client_response_id, install_date) VALUES (?, ?);",
+               [
+                  responseResult.insertId,
+                  currentQuoteRows[0].installation_date ? `${currentQuoteRows[0].installation_date} 00:00:00` : null
+               ]
+            );
             orderId = orderResult.insertId;
          }
 
@@ -987,7 +1610,18 @@ class DbService{
             return null;
          }
 
-         const existingRejection = await query("SELECT ar.id FROM anna_request_responses ar JOIN anna_request_rejection_responses rr ON rr.request_response_id = ar.id WHERE ar.request_id = ? AND ar.response = 'rejected' LIMIT 1;", [requestId]);
+         const existingRejection = await query(
+            `
+               SELECT ar.id
+               FROM anna_request_responses ar
+               JOIN anna_request_rejection_responses rr
+                 ON rr.request_response_id = ar.id
+               WHERE ar.request_id = ?
+                 AND ar.response = 'rejected'
+               LIMIT 1;
+            `,
+            [requestId]
+         );
          if (existingRejection.length > 0) {
             await new Promise((resolve, reject) => {
                dbConnection.rollback(err => {
@@ -999,7 +1633,16 @@ class DbService{
             return {conflict: 'already_rejected'};
          }
 
-         const existingQuote = await query("SELECT q.id FROM quotes q JOIN anna_request_responses ar ON q.request_response_id = ar.id WHERE ar.request_id = ? LIMIT 1;", [requestId]);
+         const existingQuote = await query(
+            `
+               SELECT q.id
+               FROM quotes q
+               JOIN anna_request_responses ar ON q.request_response_id = ar.id
+               WHERE ar.request_id = ?
+               LIMIT 1;
+            `,
+            [requestId]
+         );
          if (existingQuote.length > 0) {
             await new Promise((resolve, reject) => {
                dbConnection.rollback(err => {
@@ -1011,8 +1654,23 @@ class DbService{
             return {conflict: 'quote_already_created'};
          }
 
-         const responseResult = await query("INSERT INTO anna_request_responses (request_id, date, response) VALUES (?, NOW(), 'rejected');", [requestId]);
-         await query("INSERT INTO anna_request_rejection_responses (request_response_id, reason) VALUES (?, ?);", [responseResult.insertId, reason]);
+         const responseResult = await query(
+            `
+               INSERT INTO anna_request_responses (request_id, date, response)
+               VALUES (?, NOW(), 'rejected');
+            `,
+            [requestId]
+         );
+         await query(
+            `
+               INSERT INTO anna_request_rejection_responses (
+                  request_response_id,
+                  reason
+               )
+               VALUES (?, ?);
+            `,
+            [responseResult.insertId, reason]
+         );
 
          await new Promise((resolve, reject) => {
             dbConnection.commit(err => {

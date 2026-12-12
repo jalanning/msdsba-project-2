@@ -1,24 +1,18 @@
 import { redirect } from 'react-router'
+import type { QuoteLineItem } from '../shared/quotePricing'
 
 export type OrderStatus = 'scheduled' | 'completed' | 'cancelled'
-
-export type OrderLineItem = {
-  id: number
-  note: string | null
-  price: number | string | null
-}
 
 export type OrderQuote = {
   id: number
   version_number: number
-  material_cost: number | string
-  material_quantity_sqft: number | string | null
-  material_waste_percentage: number | string
-  removal_quantity_sqft: number | string
-  removal_cost: number | string
-  labor_cost: number | string
-  misc_cost: number | string
-  line_items: OrderLineItem[]
+  installation_date: string | null
+  estimated_material_cost: number | string
+  estimated_labor_cost: number | string
+  total_extra_costs: number | string
+  total_discounts: number | string
+  final_estimated_total: number | string
+  line_items: QuoteLineItem[]
 }
 
 export type Order = {

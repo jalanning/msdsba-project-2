@@ -1,4 +1,5 @@
 import { redirect } from 'react-router'
+import type { QuoteLineItem } from '../shared/quotePricing'
 
 export type ClientRequestStatus =
   | 'pending'
@@ -11,15 +12,13 @@ export type ClientRequestStatus =
 export type ClientRequestQuote = {
   id: number
   version_number: number
-  material_cost: number
-  material_quantity_sqft: number | null
-  material_waste_percentage: number
-  removal_quantity_sqft: number
-  removal_cost: number
   installation_date: string | null
-  labor_cost: number
-  misc_cost: number
-  line_items: Array<{ id: number; note: string | null; price: number | string | null }>
+  estimated_material_cost: number
+  estimated_labor_cost: number
+  total_extra_costs: number
+  total_discounts: number
+  final_estimated_total: number
+  line_items: QuoteLineItem[]
 }
 
 export type ClientRequest = {

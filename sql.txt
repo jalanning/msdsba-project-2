@@ -99,25 +99,23 @@ CREATE TABLE anna_request_rejection_responses(
 CREATE TABLE quotes(
     id INT PRIMARY KEY AUTO_INCREMENT,
     request_response_id INT NOT NULL UNIQUE,
-    material_cost DECIMAL(10,2) NOT NULL,
-    -- Nullable to preserve unknown quantities on legacy quotes.
-    material_quantity_sqft DECIMAL(10,2),
-    material_waste_percentage DECIMAL(5,2) NOT NULL DEFAULT 0,
-    removal_quantity_sqft DECIMAL(10,2) NOT NULL DEFAULT 0,
-    removal_cost DECIMAL(10,2) NOT NULL DEFAULT 0,
-    -- Legacy quotes have no reliable quote-specific installation date.
     installation_date DATE,
-    labor_cost DECIMAL(10,2) NOT NULL,
-    misc_cost DECIMAL(10,2) NOT NULL,
+    estimated_material_cost DECIMAL(10,2) NOT NULL,
+    estimated_labor_cost DECIMAL(10,2) NOT NULL,
+    total_extra_costs DECIMAL(10,2) NOT NULL,
+    total_discounts DECIMAL(10,2) NOT NULL,
+    final_estimated_total DECIMAL(10,2) NOT NULL,
     version_number INT NOT NULL,
-    CONSTRAINT chk_quotes_material_waste_percentage
-        CHECK (material_waste_percentage BETWEEN 0 AND 100),
-    CONSTRAINT chk_quotes_removal_quantity
-        CHECK (removal_quantity_sqft >= 0),
-    CONSTRAINT chk_quotes_removal_rate
-        CHECK (removal_cost = removal_quantity_sqft * 15.00),
-    CONSTRAINT chk_quotes_material_quantity
-        CHECK (material_quantity_sqft IS NULL OR material_quantity_sqft > 0),
+    CONSTRAINT chk_quotes_estimated_material_cost
+        CHECK (estimated_material_cost >= 0),
+    CONSTRAINT chk_quotes_estimated_labor_cost
+        CHECK (estimated_labor_cost >= 0),
+    CONSTRAINT chk_quotes_total_extra_costs
+        CHECK (total_extra_costs >= 0),
+    CONSTRAINT chk_quotes_total_discounts
+        CHECK (total_discounts <= 0),
+    CONSTRAINT chk_quotes_final_estimated_total
+        CHECK (final_estimated_total >= 0),
     FOREIGN KEY(request_response_id) REFERENCES anna_request_responses(id)
 );
 
@@ -133,17 +131,12 @@ CREATE TABLE counter_proposals(
     id INT PRIMARY KEY AUTO_INCREMENT,
     client_response_id INT NOT NULL UNIQUE,
     note TEXT,
-    material_cost DECIMAL(10,2),
-    material_quantity_sqft DECIMAL(10,2),
-    removal_quantity_sqft DECIMAL(10,2),
-    installation_date DATE,
-    labor_cost DECIMAL(10,2),
-    misc_cost DECIMAL(10,2),
+    suggested_price DECIMAL(10,2),
     date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_counter_proposals_material_quantity
-        CHECK (material_quantity_sqft IS NULL OR material_quantity_sqft > 0),
-    CONSTRAINT chk_counter_proposals_removal_quantity
-        CHECK (removal_quantity_sqft IS NULL OR removal_quantity_sqft >= 0),
+    CONSTRAINT chk_counter_proposals_suggested_price
+        CHECK (suggested_price IS NULL OR suggested_price >= 0),
+    CONSTRAINT chk_counter_proposals_has_content
+        CHECK (note IS NOT NULL OR suggested_price IS NOT NULL),
     FOREIGN KEY(client_response_id) REFERENCES client_responses(id)
 );
 
@@ -151,22 +144,31 @@ ALTER TABLE anna_request_responses
     ADD CONSTRAINT fk_anna_response_counter_proposal
     FOREIGN KEY(counter_proposal_id) REFERENCES counter_proposals(id);
 
--- Quote add-ons use one row per labeled charge; discount prices are negative.
--- New itemized quotes keep quotes.misc_cost at zero to avoid double counting.
 CREATE TABLE line_items(
     id INT PRIMARY KEY AUTO_INCREMENT,
-    quote_id INT,
-    note VARCHAR(50),
-    price DECIMAL(10,2),
-    FOREIGN KEY(quote_id) REFERENCES quotes(id)
-);
-
-CREATE TABLE line_item_types(
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    line_item_id INT,
-    name VARCHAR(50),
-    default_price DECIMAL(10,2),
-    FOREIGN KEY(line_item_id) REFERENCES line_items(id)
+    quote_id INT NOT NULL,
+    room_id INT,
+    category ENUM('material', 'labor', 'other', 'discount') NOT NULL,
+    description VARCHAR(200) NOT NULL,
+    base_sqft DECIMAL(10,2),
+    waste_pct DECIMAL(5,2) NOT NULL DEFAULT 0,
+    quantity DECIMAL(10,2) NOT NULL,
+    unit VARCHAR(20) NOT NULL,
+    unit_price DECIMAL(10,2) NOT NULL,
+    line_total DECIMAL(10,2) NOT NULL,
+    CONSTRAINT chk_line_items_base_sqft
+        CHECK (base_sqft IS NULL OR base_sqft > 0),
+    CONSTRAINT chk_line_items_waste_pct
+        CHECK (waste_pct BETWEEN 0 AND 100),
+    CONSTRAINT chk_line_items_quantity
+        CHECK (quantity > 0),
+    CONSTRAINT chk_line_items_category_amount
+        CHECK (
+            (category = 'discount' AND unit_price <= 0 AND line_total <= 0)
+            OR (category <> 'discount' AND unit_price > 0 AND line_total > 0)
+        ),
+    FOREIGN KEY(quote_id) REFERENCES quotes(id),
+    FOREIGN KEY(room_id) REFERENCES rooms(id)
 );
 
 -- Order status transitions are validated by the application.
@@ -226,9 +228,10 @@ CREATE TABLE disputes(
    id INT PRIMARY KEY AUTO_INCREMENT,
    bill_id INT NOT NULL,
    client_response_id INT NOT NULL UNIQUE,
-   status ENUM('open', 'responded') NOT NULL DEFAULT 'open',
+   status ENUM('open', 'responded', 'resolved') NOT NULL DEFAULT 'open',
    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
    responded_at DATETIME,
+   resolved_at DATETIME,
    FOREIGN KEY(bill_id) REFERENCES bills(id),
    FOREIGN KEY(client_response_id) REFERENCES bill_responses(id)
 );

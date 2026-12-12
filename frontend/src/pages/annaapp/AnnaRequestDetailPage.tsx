@@ -3,12 +3,34 @@ import { Link, useLoaderData, useRevalidator } from 'react-router'
 import RequestPhotoGallery from '../../components/RequestPhotoGallery'
 import WorkspacePage from '../../components/WorkspacePage'
 import { requestDetailLoader, type RequestDetailRoom } from '../../loaders/requestDetailLoader'
-import { getMaterialWasteCost, getQuoteAdditionalChargesTotal, getQuoteTotal } from '../../shared/quotePricing'
+import {
+  getLineItemTotal,
+  getQuoteTotal,
+  type QuoteLineItemCategory,
+} from '../../shared/quotePricing'
 
-const MATERIAL_WASTE_PERCENTAGE = 10
 const LABOR_RATE_PER_SQUARE_FOOT = 30
-const REMOVAL_RATE_PER_SQUARE_FOOT = 15
+const REMOVAL_LABOR_RATE_PER_SQUARE_FOOT = 15
 const MAX_QUOTE_COST = 99_999_999.99
+const LINE_ITEM_CATEGORIES: Array<{ value: QuoteLineItemCategory; label: string }> = [
+  {value: 'material', label: 'Material'},
+  {value: 'labor', label: 'Labor'},
+  {value: 'other', label: 'Other charge'},
+  {value: 'discount', label: 'Discount'},
+]
+
+type DraftLineItem = {
+  id: string
+  room_id: number | null
+  category: QuoteLineItemCategory
+  description: string
+  base_sqft: string
+  waste_pct: string
+  quantity: string
+  unit: string
+  unit_price: string
+  line_total: string
+}
 
 function roundSuggestedCost(amount: number): number | null {
   if (!Number.isFinite(amount) || amount < 0 || amount > MAX_QUOTE_COST) {
@@ -18,128 +40,164 @@ function roundSuggestedCost(amount: number): number | null {
   return roundedAmount > MAX_QUOTE_COST ? null : roundedAmount
 }
 
-function formatCostInput(value: number | string | null | undefined): string {
-  if (value === null || value === undefined) {
-    return ''
+function toDraftLineItem(
+  item: {
+    id?: number
+    room_id: number | null
+    category: QuoteLineItemCategory
+    description: string
+    base_sqft: number | string | null
+    waste_pct: number | string
+    quantity: number | string
+    unit: string
+    unit_price: number | string
+    line_total: number | string
+  },
+  index: number,
+): DraftLineItem {
+  return {
+    id: String(item.id ?? `new-${index}`),
+    room_id: item.room_id,
+    category: item.category,
+    description: item.description,
+    base_sqft: item.base_sqft === null ? '' : String(item.base_sqft),
+    waste_pct: String(item.waste_pct),
+    quantity: String(item.quantity),
+    unit: item.unit,
+    unit_price: String(item.unit_price),
+    line_total: String(item.line_total),
   }
-  const amount = Number(value)
-  return Number.isFinite(amount) ? amount.toFixed(2) : ''
 }
 
-function getMaterialSuggestion(rooms: RequestDetailRoom[]): number | null {
-  if (rooms.length === 0) {
-    return null
+function createInitialLineItems(rooms: RequestDetailRoom[], quote: { line_items: Array<Parameters<typeof toDraftLineItem>[0]> } | null): DraftLineItem[] {
+  if (quote) {
+    return quote.line_items.map(toDraftLineItem)
   }
 
-  let total = 0
+  const items: DraftLineItem[] = []
   for (const room of rooms) {
     const area = room.square_footage
-    const price = room.product?.unit_price
-    const coverage = room.product?.square_footage_per_unit
-    if (
-      area === null
-      || area === undefined
-      || !Number.isFinite(area)
-      || area <= 0
-      || price === null
-      || price === undefined
-      || !Number.isFinite(price)
-      || price < 0
-      || coverage === null
-      || coverage === undefined
-      || !Number.isFinite(coverage)
-      || coverage <= 0
-    ) {
-      return null
-    }
-
-    const packageCount = Math.ceil(area / coverage)
-    total += packageCount * price
-  }
-
-  return roundSuggestedCost(total)
-}
-
-function getAreaSuggestion(rooms: RequestDetailRoom[], includeWaste: boolean): number | null {
-  if (rooms.length === 0) {
-    return includeWaste ? null : 0
-  }
-
-  let totalArea = 0
-  for (const room of rooms) {
-    const requiresRemoval = room.removal_required === true || Number(room.removal_required) === 1
-    if (!includeWaste && !requiresRemoval) {
+    if (area === null || !Number.isFinite(area) || area <= 0) {
       continue
     }
 
-    const area = room.square_footage
-    if (area === null || area === undefined || !Number.isFinite(area) || area <= 0) {
-      return null
+    const materialUnitPrice = room.product?.unit_price
+    if (materialUnitPrice !== null && materialUnitPrice !== undefined && Number.isFinite(materialUnitPrice) && materialUnitPrice > 0) {
+      const quantity = roundSuggestedCost(area * 1.10) ?? area
+      const lineTotal = getLineItemTotal({quantity, unit_price: materialUnitPrice})
+      items.push({
+        id: `material-${room.id}`,
+        room_id: room.id,
+        category: 'material',
+        description: room.product?.product_name || 'Flooring material',
+        base_sqft: area.toFixed(2),
+        waste_pct: '10',
+        quantity: quantity.toFixed(2),
+        unit: 'sq ft',
+        unit_price: materialUnitPrice.toFixed(2),
+        line_total: lineTotal.toFixed(2),
+      })
     }
-    totalArea += area
-  }
 
-  return roundSuggestedCost(totalArea * (includeWaste ? 1 + MATERIAL_WASTE_PERCENTAGE / 100 : 1))
-}
-
-function getLaborSuggestion(rooms: RequestDetailRoom[]): number | null {
-  if (rooms.length === 0) {
-    return null
-  }
-
-  let totalArea = 0
-  for (const room of rooms) {
-    const area = room.square_footage
-    if (area === null || area === undefined || !Number.isFinite(area) || area <= 0) {
-      return null
+    const laborTotal = roundSuggestedCost(area * LABOR_RATE_PER_SQUARE_FOOT) ?? 0
+    if (laborTotal > 0) {
+      items.push({
+        id: `labor-${room.id}`,
+        room_id: room.id,
+        category: 'labor',
+        description: 'Installation labor',
+        base_sqft: area.toFixed(2),
+        waste_pct: '0',
+        quantity: area.toFixed(2),
+        unit: 'sq ft',
+        unit_price: LABOR_RATE_PER_SQUARE_FOOT.toFixed(2),
+        line_total: laborTotal.toFixed(2),
+      })
     }
-    totalArea += area
-  }
 
-  return roundSuggestedCost(totalArea * LABOR_RATE_PER_SQUARE_FOOT)
+    if (room.removal_required) {
+      const removalLaborTotal = roundSuggestedCost(area * REMOVAL_LABOR_RATE_PER_SQUARE_FOOT) ?? 0
+      if (removalLaborTotal > 0) {
+        items.push({
+          id: `removal-labor-${room.id}`,
+          room_id: room.id,
+          category: 'labor',
+          description: 'Existing flooring removal labor',
+          base_sqft: area.toFixed(2),
+          waste_pct: '0',
+          quantity: area.toFixed(2),
+          unit: 'sq ft',
+          unit_price: REMOVAL_LABOR_RATE_PER_SQUARE_FOOT.toFixed(2),
+          line_total: removalLaborTotal.toFixed(2),
+        })
+      }
+    }
+  }
+  return items
 }
 
 function AnnaRequestDetailPage() {
   const { request, rooms, photos, rejection, quote, quoteHistory, counterProposal, status } =
     useLoaderData<typeof requestDetailLoader>()
-  const suggestedMaterialCost = getMaterialSuggestion(rooms)
-  const suggestedMaterialQuantity = getAreaSuggestion(rooms, true)
-  const suggestedRemovalQuantity = getAreaSuggestion(rooms, false)
-  const suggestedLaborCost = getLaborSuggestion(rooms)
-  const materialCostDefault = counterProposal?.material_cost ?? quote?.material_cost ?? suggestedMaterialCost
-  const materialQuantityDefault = counterProposal?.material_quantity_sqft
-    ?? quote?.material_quantity_sqft
-    ?? suggestedMaterialQuantity
-  const removalQuantityDefault = counterProposal?.removal_quantity_sqft
-    ?? quote?.removal_quantity_sqft
-    ?? suggestedRemovalQuantity
-  const installationDateDefault = counterProposal?.installation_date
-    ?? quote?.installation_date
-    ?? request.installation_date
-    ?? ''
-  const laborCostDefault = counterProposal?.labor_cost ?? quote?.labor_cost ?? suggestedLaborCost
-  const additionalChargesDefault = counterProposal?.misc_cost
-    ?? (quote ? getQuoteAdditionalChargesTotal(quote) : 0)
-  const materialPrefillMessage = counterProposal?.material_cost !== null
-    && counterProposal?.material_cost !== undefined
-    ? `Client proposed: $${Number(counterProposal.material_cost).toFixed(2)} before waste; editable.`
-    : quote
-      ? `No new material amount was proposed; carrying forward $${Number(quote.material_cost).toFixed(2)}.`
-      : suggestedMaterialCost === null
-        ? 'Suggestion unavailable: every room needs an area and catalog price/coverage.'
-        : `Suggested: $${suggestedMaterialCost.toFixed(2)} for whole packages before the 10% waste charge. Editable.`
-  const laborPrefillMessage = counterProposal?.labor_cost !== null
-    && counterProposal?.labor_cost !== undefined
-    ? `Client proposed: $${Number(counterProposal.labor_cost).toFixed(2)}; editable.`
-    : quote
-      ? `No new labor amount was proposed; carrying forward $${Number(quote.labor_cost).toFixed(2)}.`
-      : suggestedLaborCost === null
-        ? 'Suggestion unavailable: every room needs a valid area.'
-        : `Suggested: $${suggestedLaborCost.toFixed(2)} ($30.00 per sq. ft. across all rooms). Editable; adjust for extra labor as needed.`
+  const installationDateDefault = quote?.installation_date ?? request.installation_date ?? ''
   const revalidator = useRevalidator()
   const [message, setMessage] = useState('')
   const [isRejecting, setIsRejecting] = useState(false)
   const [isQuoting, setIsQuoting] = useState(false)
+  const [lineItems, setLineItems] = useState<DraftLineItem[]>(() => createInitialLineItems(rooms, quote))
+
+  function updateLineItem(id: string, field: keyof DraftLineItem, value: string | number | null) {
+    setLineItems(items => items.map(item => {
+      if (item.id !== id) {
+        return item
+      }
+
+      const updated = {...item, [field]: value}
+      if (field === 'category' && value === 'discount') {
+        updated.unit = 'flat'
+        updated.base_sqft = ''
+        updated.waste_pct = '0'
+        updated.quantity = '1'
+      } else if (field === 'category' && value !== 'discount') {
+        updated.unit = value === 'material' || value === 'labor' ? 'sq ft' : 'flat'
+        if (value === 'labor') {
+          updated.waste_pct = '0'
+        }
+      }
+
+      const baseSqft = Number(updated.base_sqft)
+      const wastePct = Number(updated.waste_pct)
+      if (updated.unit === 'sq ft' && Number.isFinite(baseSqft) && baseSqft > 0 && Number.isFinite(wastePct)) {
+        updated.quantity = (baseSqft * (updated.category === 'labor' ? 1 : 1 + wastePct / 100)).toFixed(2)
+      } else if (updated.unit !== 'sq ft') {
+        updated.base_sqft = ''
+        updated.waste_pct = '0'
+        updated.quantity = '1'
+      }
+
+      const quantity = Number(updated.quantity)
+      const unitPrice = Number(updated.unit_price)
+      updated.line_total = Number.isFinite(quantity) && Number.isFinite(unitPrice)
+        ? getLineItemTotal({quantity, unit_price: unitPrice}).toFixed(2)
+        : ''
+      return updated
+    }))
+  }
+
+  function addLineItem() {
+    setLineItems(items => [...items, {
+      id: `new-${Date.now()}-${items.length}`,
+      room_id: null,
+      category: 'other',
+      description: '',
+      base_sqft: '',
+      waste_pct: '0',
+      quantity: '1',
+      unit: 'flat',
+      unit_price: '',
+      line_total: '',
+    }])
+  }
 
   async function handleRejectSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -193,47 +251,66 @@ function AnnaRequestDetailPage() {
       return
     }
 
-    const values = ['material_cost', 'labor_cost'].map((name) => {
-      const value = formData.get(name)
-      return typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN
-    })
-    const additionalChargesValue = formData.get('misc_cost')
-    const additionalCharges = typeof additionalChargesValue === 'string' && additionalChargesValue.trim() !== ''
-      ? Number(additionalChargesValue)
-      : Number.NaN
-    const quantityValues = ['material_quantity_sqft', 'removal_quantity_sqft'].map((name) => {
-      const value = formData.get(name)
-      return typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN
-    })
     const installationDate = formData.get('installation_date')
-    if (values.some((value) => !Number.isFinite(value) || value < 0)) {
-      setMessage('Material and labor costs must be non-negative.')
+    if (typeof installationDate !== 'string' || !installationDate) {
+      setMessage('Enter a proposed installation date.')
       return
     }
-    if (
-      !Number.isFinite(additionalCharges)
-      || Math.abs(additionalCharges) > MAX_QUOTE_COST
-      || Math.abs(additionalCharges * 100 - Math.round(additionalCharges * 100)) > 1e-6
-    ) {
-      setMessage('Enter a valid additional amount or discount with no more than two decimal places.')
+    if (lineItems.length === 0) {
+      setMessage('Add at least one quote line item.')
       return
     }
-    if (
-      !Number.isFinite(quantityValues[0])
-      || quantityValues[0] <= 0
-      || !Number.isFinite(quantityValues[1])
-      || quantityValues[1] < 0
-      || typeof installationDate !== 'string'
-      || !installationDate
-    ) {
-      setMessage('Enter valid material and removal quantities and a proposed installation date.')
-      return
+
+    const submittedLineItems = lineItems.map((item) => {
+      const baseSqft = item.base_sqft.trim() === '' ? null : Number(item.base_sqft)
+      const wastePct = Number(item.waste_pct)
+      const quantity = Number(item.quantity)
+      const unitPrice = Number(item.unit_price)
+      const lineTotal = Number(item.line_total)
+      return {
+        room_id: item.room_id,
+        category: item.category,
+        description: item.description.trim(),
+        base_sqft: baseSqft,
+        waste_pct: wastePct,
+        quantity,
+        unit: item.unit,
+        unit_price: unitPrice,
+        line_total: lineTotal,
+      }
+    })
+
+    for (const item of submittedLineItems) {
+      if (
+        !item.description
+        || item.description.length > 200
+        || (item.base_sqft !== null && (!Number.isFinite(item.base_sqft) || item.base_sqft <= 0))
+        || !Number.isFinite(item.waste_pct)
+        || item.waste_pct < 0
+        || item.waste_pct > 100
+        || !Number.isFinite(item.quantity)
+        || item.quantity <= 0
+        || !Number.isFinite(item.unit_price)
+        || !Number.isFinite(item.line_total)
+        || Math.abs(item.line_total - getLineItemTotal(item)) > 0.02
+        || (
+          item.base_sqft !== null
+          && Math.abs(
+            item.quantity
+            - item.base_sqft * (item.category === 'labor' ? 1 : 1 + item.waste_pct / 100),
+          ) > 0.02
+        )
+        || (item.category === 'discount'
+          ? item.unit_price >= 0 || item.line_total >= 0
+          : item.unit_price <= 0 || item.line_total <= 0)
+      ) {
+        setMessage('Complete every line item with valid quantities, prices, and totals.')
+        return
+      }
     }
-    const total = values[0] * (1 + MATERIAL_WASTE_PERCENTAGE / 100)
-      + quantityValues[1] * REMOVAL_RATE_PER_SQUARE_FOOT
-      + values[1]
-      + additionalCharges
-    if (total < 0 || total > MAX_QUOTE_COST) {
+
+    const total = submittedLineItems.reduce((sum, item) => sum + item.line_total, 0)
+    if (!Number.isFinite(total) || total < 0 || total > MAX_QUOTE_COST) {
       setMessage('The quote total must be between $0.00 and $99,999,999.99.')
       return
     }
@@ -247,13 +324,9 @@ function AnnaRequestDetailPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          material_cost: values[0],
-          material_quantity_sqft: quantityValues[0],
-          removal_quantity_sqft: quantityValues[1],
-          labor_cost: values[1],
-          misc_cost: additionalCharges,
           installation_date: installationDate,
           expected_version: quote?.version_number ?? 0,
+          line_items: submittedLineItems,
         }),
       })
       const result: { data?: { id: number; version_number: number }; error?: string } = await response.json()
@@ -340,43 +413,24 @@ function AnnaRequestDetailPage() {
                 <h3>Quote version {version.version_number}</h3>
                 <p>Sent: {new Date(version.created_at.replace(' ', 'T')).toLocaleString()}</p>
                 <p>
-                  Estimated material quantity:{' '}
-                  {version.material_quantity_sqft === null
-                    ? 'Not recorded'
-                    : `${Number(version.material_quantity_sqft).toFixed(2)} sq. ft. (includes ${MATERIAL_WASTE_PERCENTAGE}% waste)`}
-                </p>
-                <p>Materials before waste: ${Number(version.material_cost).toFixed(2)}</p>
-                <p>
-                  Material waste ({Number(version.material_waste_percentage).toFixed(2)}%):
-                  {' '}${getMaterialWasteCost(version).toFixed(2)}
-                </p>
-                <p>
-                  Existing flooring removal: {Number(version.removal_quantity_sqft).toFixed(2)} sq. ft.
-                  {' '}at ${REMOVAL_RATE_PER_SQUARE_FOOT.toFixed(2)}/sq. ft.: ${Number(version.removal_cost).toFixed(2)}
-                </p>
-                <p>
                   Proposed installation date:{' '}
                   {version.installation_date
                     ? new Date(`${version.installation_date}T00:00:00`).toLocaleDateString()
                     : 'Not specified'}
                 </p>
-                <p>Labor: ${Number(version.labor_cost).toFixed(2)}</p>
-                {Number(version.misc_cost) !== 0 && (
-                  <p>
-                    Miscellaneous/add-on amount:{' '}
-                    {Number(version.misc_cost) < 0 ? '-$' : '$'}
-                    {Math.abs(Number(version.misc_cost)).toFixed(2)}
-                  </p>
-                )}
                 {version.line_items.map((item) => (
                   <p key={item.id}>
-                    {item.note || 'Unlabeled item'}: {Number(item.price) < 0 ? '-$' : '$'}
-                    {Math.abs(Number(item.price)).toFixed(2)}
+                    {item.description} ({item.category}): {Number(item.quantity).toFixed(2)} {item.unit}
+                    {' '}x ${Number(item.unit_price).toFixed(2)} = ${Number(item.line_total).toFixed(2)}
                   </p>
                 ))}
+                <p>Estimated material cost: ${Number(version.estimated_material_cost).toFixed(2)}</p>
+                <p>Estimated labor cost: ${Number(version.estimated_labor_cost).toFixed(2)}</p>
+                <p>Total extra costs: ${Number(version.total_extra_costs).toFixed(2)}</p>
+                <p>Total discounts: ${Number(version.total_discounts).toFixed(2)}</p>
                 <p>
                   <strong>
-                    Total: ${getQuoteTotal(version).toFixed(2)}
+                    Final estimated total: ${getQuoteTotal(version).toFixed(2)}
                   </strong>
                 </p>
                 {version.client_response && (
@@ -386,30 +440,8 @@ function AnnaRequestDetailPage() {
                   <div>
                     <h4>Client counter-proposal</h4>
                     {version.counter_proposal.note && <p>{version.counter_proposal.note}</p>}
-                    {version.counter_proposal.material_quantity_sqft !== null && (
-                      <p>Material quantity proposed: {Number(version.counter_proposal.material_quantity_sqft).toFixed(2)} sq. ft.</p>
-                    )}
-                    {version.counter_proposal.removal_quantity_sqft !== null && (
-                      <p>Removal quantity proposed: {Number(version.counter_proposal.removal_quantity_sqft).toFixed(2)} sq. ft.</p>
-                    )}
-                    {version.counter_proposal.installation_date && (
-                      <p>
-                        Installation date proposed:{' '}
-                        {new Date(`${version.counter_proposal.installation_date}T00:00:00`).toLocaleDateString()}
-                      </p>
-                    )}
-                    {version.counter_proposal.material_cost !== null && (
-                      <p>Materials proposed before waste: ${Number(version.counter_proposal.material_cost).toFixed(2)}</p>
-                    )}
-                    {version.counter_proposal.labor_cost !== null && (
-                      <p>Labor proposed: ${Number(version.counter_proposal.labor_cost).toFixed(2)}</p>
-                    )}
-                    {version.counter_proposal.misc_cost !== null && (
-                      <p>
-                        Proposed add-on amount:{' '}
-                        {Number(version.counter_proposal.misc_cost) < 0 ? '-$' : '$'}
-                        {Math.abs(Number(version.counter_proposal.misc_cost)).toFixed(2)}
-                      </p>
+                    {version.counter_proposal.suggested_price !== null && (
+                      <p>Suggested total: ${Number(version.counter_proposal.suggested_price).toFixed(2)}</p>
                     )}
                   </div>
                 )}
@@ -432,44 +464,25 @@ function AnnaRequestDetailPage() {
         ) : status === 'awaiting_client' && quote ? (
           <>
             <h2>Waiting for client response to quote version {quote.version_number}</h2>
-            <p>Materials before waste: ${Number(quote.material_cost).toFixed(2)}</p>
-            <p>
-              Material waste ({Number(quote.material_waste_percentage).toFixed(2)}%):
-              {' '}${getMaterialWasteCost(quote).toFixed(2)}
-            </p>
-            <p>
-              Existing flooring removal: {Number(quote.removal_quantity_sqft).toFixed(2)} sq. ft.
-              {' '}at ${REMOVAL_RATE_PER_SQUARE_FOOT.toFixed(2)}/sq. ft. = ${Number(quote.removal_cost).toFixed(2)}
-            </p>
-            <p>
-              Estimated material quantity:{' '}
-              {quote.material_quantity_sqft === null
-                ? 'Not recorded'
-                : `${Number(quote.material_quantity_sqft).toFixed(2)} sq. ft.`}
-            </p>
             <p>
               Proposed installation date:{' '}
               {quote.installation_date
                 ? new Date(`${quote.installation_date}T00:00:00`).toLocaleDateString()
                 : 'Not specified'}
             </p>
-            <p>Labor: ${Number(quote.labor_cost).toFixed(2)}</p>
-            {Number(quote.misc_cost) !== 0 && (
-              <p>
-                Miscellaneous/add-on amount:{' '}
-                {Number(quote.misc_cost) < 0 ? '-$' : '$'}
-                {Math.abs(Number(quote.misc_cost)).toFixed(2)}
-              </p>
-            )}
             {quote.line_items.map((item) => (
               <p key={item.id}>
-                {item.note || 'Unlabeled item'}: {Number(item.price) < 0 ? '-$' : '$'}
-                {Math.abs(Number(item.price)).toFixed(2)}
+                {item.description} ({item.category}): {Number(item.quantity).toFixed(2)} {item.unit}
+                {' '}x ${Number(item.unit_price).toFixed(2)} = ${Number(item.line_total).toFixed(2)}
               </p>
             ))}
+            <p>Estimated material cost: ${Number(quote.estimated_material_cost).toFixed(2)}</p>
+            <p>Estimated labor cost: ${Number(quote.estimated_labor_cost).toFixed(2)}</p>
+            <p>Total extra costs: ${Number(quote.total_extra_costs).toFixed(2)}</p>
+            <p>Total discounts: ${Number(quote.total_discounts).toFixed(2)}</p>
             <p>
               <strong>
-                Total: ${getQuoteTotal(quote).toFixed(2)}
+                Final estimated total: ${getQuoteTotal(quote).toFixed(2)}
               </strong>
             </p>
           </>
@@ -479,30 +492,8 @@ function AnnaRequestDetailPage() {
               <div>
                 <h2>Client counter-proposal</h2>
                 {counterProposal.note && <p>{counterProposal.note}</p>}
-                {counterProposal.material_quantity_sqft !== null && (
-                  <p>Material quantity proposed: {Number(counterProposal.material_quantity_sqft).toFixed(2)} sq. ft.</p>
-                )}
-                {counterProposal.removal_quantity_sqft !== null && (
-                  <p>Removal quantity proposed: {Number(counterProposal.removal_quantity_sqft).toFixed(2)} sq. ft.</p>
-                )}
-                {counterProposal.installation_date && (
-                  <p>
-                    Installation date proposed:{' '}
-                    {new Date(`${counterProposal.installation_date}T00:00:00`).toLocaleDateString()}
-                  </p>
-                )}
-                {counterProposal.material_cost !== null && (
-                  <p>Materials proposed before waste: ${Number(counterProposal.material_cost).toFixed(2)}</p>
-                )}
-                {counterProposal.labor_cost !== null && (
-                  <p>Labor proposed: ${Number(counterProposal.labor_cost).toFixed(2)}</p>
-                )}
-                {counterProposal.misc_cost !== null && (
-                  <p>
-                    Proposed combined add-on total:{' '}
-                    {Number(counterProposal.misc_cost) < 0 ? '-$' : '$'}
-                    {Math.abs(Number(counterProposal.misc_cost)).toFixed(2)}
-                  </p>
+                {counterProposal.suggested_price !== null && (
+                  <p>Suggested total: ${Number(counterProposal.suggested_price).toFixed(2)}</p>
                 )}
               </div>
             )}
@@ -514,50 +505,6 @@ function AnnaRequestDetailPage() {
             </p>
             <form className="account-form" onSubmit={handleQuoteSubmit}>
               <label>
-                Estimated material quantity (sq. ft., including {MATERIAL_WASTE_PERCENTAGE}% waste)
-                <input
-                  defaultValue={formatCostInput(materialQuantityDefault)}
-                  max="99999999.99"
-                  min="0.01"
-                  name="material_quantity_sqft"
-                  required
-                  step="0.01"
-                  type="number"
-                />
-                <small className="quote-suggestion">
-                  {suggestedMaterialQuantity === null
-                    ? 'Suggestion unavailable: every room needs a valid area.'
-                    : quote && counterProposal?.material_quantity_sqft == null && quote.material_quantity_sqft !== null
-                      ? `No new quantity was proposed; carrying forward ${Number(quote.material_quantity_sqft).toFixed(2)} sq. ft.`
-                      : quote && counterProposal?.material_quantity_sqft == null
-                        ? `Previous quantity was not recorded; using the suggested ${suggestedMaterialQuantity.toFixed(2)} sq. ft.`
-                      : counterProposal?.material_quantity_sqft != null
-                        ? `Client proposed ${Number(counterProposal.material_quantity_sqft).toFixed(2)} sq. ft.; editable.`
-                        : `Suggested: ${suggestedMaterialQuantity.toFixed(2)} sq. ft. for all rooms plus waste. Editable.`}
-                </small>
-              </label>
-              <label>
-                Flooring removal quantity (sq. ft.)
-                <input
-                  defaultValue={formatCostInput(removalQuantityDefault)}
-                  max="99999999.99"
-                  min="0"
-                  name="removal_quantity_sqft"
-                  required
-                  step="0.01"
-                  type="number"
-                />
-                <small className="quote-suggestion">
-                  {quote && counterProposal?.removal_quantity_sqft == null
-                    ? `No new removal quantity was proposed; carrying forward ${Number(quote.removal_quantity_sqft).toFixed(2)} sq. ft.`
-                    : counterProposal?.removal_quantity_sqft != null
-                      ? `Client proposed ${Number(counterProposal.removal_quantity_sqft).toFixed(2)} sq. ft.; editable.`
-                      : `Suggested: ${Number(suggestedRemovalQuantity ?? 0).toFixed(2)} sq. ft. from rooms marked for removal. Editable.`}
-                  {' '}Suggested charge: ${((removalQuantityDefault ?? 0) * REMOVAL_RATE_PER_SQUARE_FOOT).toFixed(2)}
-                  {' '}at ${REMOVAL_RATE_PER_SQUARE_FOOT.toFixed(2)} per sq. ft.; final charge follows the entered quantity.
-                </small>
-              </label>
-              <label>
                 Proposed installation date
                 <input
                   defaultValue={installationDateDefault}
@@ -566,65 +513,155 @@ function AnnaRequestDetailPage() {
                   type="date"
                 />
                 <small className="quote-suggestion">
-                  {counterProposal?.installation_date
-                    ? 'Prefilled with the client’s proposed date; editable.'
-                    : quote?.installation_date
-                      ? 'No new date was proposed; carrying forward the previous quote date.'
-                      : request.installation_date
-                        ? 'Prefilled from the client’s requested date; editable.'
-                        : 'No date was requested; select a proposed installation date.'}
+                  {quote?.installation_date
+                    ? 'Carrying forward the previous quote date.'
+                    : request.installation_date
+                      ? 'Prefilled from the client’s requested date; editable.'
+                      : 'No date was requested; select a proposed installation date.'}
                 </small>
               </label>
-              <label>
-                Materials
-                <input
-                  defaultValue={formatCostInput(materialCostDefault)}
-                  max="99999999.99"
-                  min="0"
-                  name="material_cost"
-                  required
-                  step="0.01"
-                  type="number"
-                />
-                <small className="quote-suggestion">
-                  {materialPrefillMessage}
-                </small>
-              </label>
-              <label>
-                Labor
-                <input
-                  defaultValue={formatCostInput(laborCostDefault)}
-                  max="99999999.99"
-                  min="0"
-                  name="labor_cost"
-                  required
-                  step="0.01"
-                  type="number"
-                />
-                <small className="quote-suggestion">
-                  {laborPrefillMessage}
-                </small>
-              </label>
-              <label>
-                Miscellaneous/add-on total (use a negative amount for a discount)
-                <input
-                  defaultValue={formatCostInput(additionalChargesDefault)}
-                  max="99999999.99"
-                  min="-99999999.99"
-                  name="misc_cost"
-                  required
-                  step="0.01"
-                  type="number"
-                />
-                <small className="quote-suggestion">
-                  One amount replaces the previous add-on total. The quote history keeps older itemized details.
-                </small>
-              </label>
-              <p className="quote-suggestion">
-                A fixed {MATERIAL_WASTE_PERCENTAGE}% material-waste charge will be added to the material amount and shown separately to the client.
+              <h3>Quote line items</h3>
+              <p>Add as many material, labor, other, or discount lines as needed.</p>
+              {lineItems.map((item) => (
+                <fieldset className="catalog-card" key={item.id}>
+                  <legend>Line item</legend>
+                  <label>
+                    Category
+                    <select
+                      value={item.category}
+                      onChange={(event) => updateLineItem(item.id, 'category', event.target.value)}
+                    >
+                      {LINE_ITEM_CATEGORIES.map(category => (
+                        <option key={category.value} value={category.value}>{category.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Room/area
+                    <select
+                      value={item.room_id ?? ''}
+                      onChange={(event) => updateLineItem(
+                        item.id,
+                        'room_id',
+                        event.target.value === '' ? null : Number(event.target.value),
+                      )}
+                    >
+                      <option value="">Not assigned</option>
+                      {rooms.map(room => (
+                        <option key={room.id} value={room.id}>{room.room_type || `Room #${room.id}`}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Description
+                    <input
+                      maxLength={200}
+                      required
+                      value={item.description}
+                      onChange={(event) => updateLineItem(item.id, 'description', event.target.value)}
+                    />
+                  </label>
+                  {item.unit === 'sq ft' && (
+                    <>
+                      <label>
+                        Base square footage
+                        <input
+                          max="99999999.99"
+                          min="0.01"
+                          required
+                          step="0.01"
+                          type="number"
+                          value={item.base_sqft}
+                          onChange={(event) => updateLineItem(item.id, 'base_sqft', event.target.value)}
+                        />
+                      </label>
+                      {item.category !== 'labor' && (
+                        <label>
+                          Waste percentage
+                          <input
+                            max="100"
+                            min="0"
+                            required
+                            step="0.01"
+                            type="number"
+                            value={item.waste_pct}
+                            onChange={(event) => updateLineItem(item.id, 'waste_pct', event.target.value)}
+                          />
+                        </label>
+                      )}
+                    </>
+                  )}
+                  <label>
+                    Unit
+                    <select
+                      value={item.unit}
+                      onChange={(event) => updateLineItem(item.id, 'unit', event.target.value)}
+                    >
+                      <option value="sq ft">Square feet</option>
+                      <option value="flat">Flat amount</option>
+                      <option value="each">Each</option>
+                      <option value="hour">Hour</option>
+                    </select>
+                  </label>
+                  <label>
+                    Quantity
+                    <input
+                      max="99999999.99"
+                      min="0.01"
+                      required
+                      step="0.01"
+                      type="number"
+                      value={item.quantity}
+                      onChange={(event) => updateLineItem(item.id, 'quantity', event.target.value)}
+                      readOnly={item.unit === 'sq ft'}
+                    />
+                  </label>
+                  <label>
+                    Unit price
+                    <input
+                      max={item.category === 'discount' ? '0' : '99999999.99'}
+                      min={item.category === 'discount' ? '-99999999.99' : '0.01'}
+                      required
+                      step="0.01"
+                      type="number"
+                      value={item.unit_price}
+                      onChange={(event) => updateLineItem(item.id, 'unit_price', event.target.value)}
+                    />
+                  </label>
+                  <p>Line total: ${item.line_total || '0.00'}</p>
+                  <button
+                    className="button button-secondary"
+                    type="button"
+                    onClick={() => setLineItems(items => items.filter(candidate => candidate.id !== item.id))}
+                  >
+                    Remove line item
+                  </button>
+                </fieldset>
+              ))}
+              <button className="button button-secondary" type="button" onClick={addLineItem}>
+                Add line item
+              </button>
+              <p>
+                Estimated material cost:{' '}
+                ${lineItems.filter(item => item.category === 'material').reduce((sum, item) => sum + Number(item.line_total || 0), 0).toFixed(2)}
               </p>
-              <p className="quote-suggestion">
-                Removal charge is calculated at ${REMOVAL_RATE_PER_SQUARE_FOOT.toFixed(2)} per quoted sq. ft. of removal.
+              <p>
+                Estimated labor cost:{' '}
+                ${lineItems.filter(item => item.category === 'labor').reduce((sum, item) => sum + Number(item.line_total || 0), 0).toFixed(2)}
+              </p>
+              <p>
+                Total extra costs:{' '}
+                ${lineItems.filter(item => item.category === 'other').reduce((sum, item) => sum + Number(item.line_total || 0), 0).toFixed(2)}
+              </p>
+              <p>
+                Total discounts:{' '}
+                ${lineItems.filter(item => item.category === 'discount').reduce((sum, item) => sum + Number(item.line_total || 0), 0).toFixed(2)}
+              </p>
+              <p>
+                <strong>
+                  Final estimated total:{' '}
+                  ${lineItems.reduce((sum, item) => sum + Number(item.line_total || 0), 0).toFixed(2)}
+                </strong>
               </p>
               <button className="button button-primary" disabled={isQuoting || isRejecting} type="submit">
                 {isQuoting ? 'Submitting quote…' : quote ? 'Send revised quote' : 'Accept request and send quote'}

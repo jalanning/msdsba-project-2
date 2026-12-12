@@ -1,9 +1,11 @@
 # Final Project
 
-## Quote quantity, removal, and date fields
+## Database schema
 
-For a fresh database, the quote and counter-proposal columns are included in `sql.txt`.
+For a fresh database, use `sql.txt`.
 
+These updates simplify counterproposals, convert legacy quote pricing into line
+items and totals, and add dispute resolution when a bill is paid.
 
 ## Order workflow
 

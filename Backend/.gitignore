@@ -1,3 +1,7 @@
 .env
-migrations
 node_modules
+migrations/20261207_orders_scheduled_by_default.sql
+migrations/20261207_quote_quantities_removal_and_date.sql
+migrations/20261212_simplify_counter_proposals.sql
+migrations/20261212_itemize_quote_pricing.sql
+migrations/20261212_resolve_disputes_on_payment.sql

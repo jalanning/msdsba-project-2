@@ -1,7 +1,7 @@
 import { Link, useLoaderData } from 'react-router'
 import WorkspacePage from '../../components/WorkspacePage'
 import { clientOrdersLoader, type OrderStatus } from '../../loaders/ordersLoader'
-import { getMaterialWasteCost, getQuoteTotal } from '../../shared/quotePricing'
+import { getQuoteTotal } from '../../shared/quotePricing'
 
 const currency = new Intl.NumberFormat(undefined, {
   style: 'currency',
@@ -42,21 +42,19 @@ function ClientOrdersPage() {
               <p>Installation date: {formatDate(order.install_date)}</p>
               <p>Completion date: {formatDate(order.completion_date)}</p>
               <p>
-                Accepted quote v{order.quote.version_number} total:{' '}
+                Accepted quote v{order.quote.version_number} final estimated total:{' '}
                 {currency.format(getQuoteTotal(order.quote))}
               </p>
-              <p>Materials before waste: {currency.format(Number(order.quote.material_cost))}</p>
-              <p>Material waste: {currency.format(getMaterialWasteCost(order.quote))}</p>
-              <p>Removal: {currency.format(Number(order.quote.removal_cost))}</p>
-              <p>Labor: {currency.format(Number(order.quote.labor_cost))}</p>
-              {Number(order.quote.misc_cost) !== 0 && (
-                <p>Miscellaneous/add-on amount: {currency.format(Number(order.quote.misc_cost))}</p>
-              )}
               {order.quote.line_items.map((item) => (
                 <p key={item.id}>
-                  {item.note || 'Unlabeled item'}: {currency.format(Number(item.price))}
+                  {item.description} ({item.category}): {Number(item.quantity).toFixed(2)} {item.unit}
+                  {' '}x {currency.format(Number(item.unit_price))} = {currency.format(Number(item.line_total))}
                 </p>
               ))}
+              <p>Estimated material cost: {currency.format(Number(order.quote.estimated_material_cost))}</p>
+              <p>Estimated labor cost: {currency.format(Number(order.quote.estimated_labor_cost))}</p>
+              <p>Total extra costs: {currency.format(Number(order.quote.total_extra_costs))}</p>
+              <p>Total discounts: {currency.format(Number(order.quote.total_discounts))}</p>
               <p>Address: {order.address}</p>
               <p>
                 <Link to={`/app/requests/${order.request_id}`}>View request and quote history</Link>
