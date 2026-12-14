@@ -35,6 +35,8 @@ import ClientBillingPage from './pages/clientapp/ClientBillingPage'
 import AnnaBillDetailPage from './pages/annaapp/AnnaBillDetailPage'
 import AnnaBillIssuePage from './pages/annaapp/AnnaBillIssuePage'
 import ClientBillDetailPage from './pages/clientapp/ClientBillDetailPage'
+import AnnaCatalogPage from './pages/annaapp/AnnaCatalogPage'
+import { adminCatalogLoader } from './loaders/catalogLoader'
 
 const router = createBrowserRouter([
   {
@@ -70,6 +72,7 @@ const router = createBrowserRouter([
       { index: true, element: <AnnaDashboardPage /> },
       { path: 'requests', loader: requestsLoader, element: <AnnaRequestsPage /> },
       { path: 'orders', loader: adminOrdersLoader, element: <AnnaOrdersPage /> },
+      { path: 'catalog', loader: adminCatalogLoader, element: <AnnaCatalogPage /> },
       { path: 'billing', loader: adminBillingLoader, element: <AnnaBillingPage /> },
       { path: 'billing/:billId', loader: adminBillLoader, element: <AnnaBillDetailPage /> },
       { path: 'billing/orders/:orderId', loader: adminBillingLoader, element: <AnnaBillIssuePage /> },

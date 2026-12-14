@@ -39,16 +39,19 @@ CREATE TABLE pricing_units(
 
 CREATE TABLE catalog(
     id INT PRIMARY KEY AUTO_INCREMENT,
-    product_name VARCHAR(50),
+    product_name VARCHAR(50) NOT NULL,
     floor_type_id INT,
     manufacturer_id INT,
     color VARCHAR(50),
-    pricing_unit_id INT,
-    unit_price FLOAT,
+    pricing_unit_id INT NOT NULL,
+    unit_price FLOAT NOT NULL,
     product_width_dimension_inches FLOAT,
     product_length_dimension_inches FLOAT,
-    square_footage_per_unit FLOAT,
+    square_footage_per_unit FLOAT NOT NULL,
     description VARCHAR(200),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT chk_catalog_positive_unit_price CHECK (unit_price > 0),
+    CONSTRAINT chk_catalog_positive_square_footage CHECK (square_footage_per_unit > 0),
     FOREIGN KEY(floor_type_id) REFERENCES floor_types(id),
     FOREIGN KEY(manufacturer_id) REFERENCES manufacturers(id),
     FOREIGN KEY(pricing_unit_id) REFERENCES pricing_units(id)

@@ -5,6 +5,7 @@ import WorkspacePage from '../../components/WorkspacePage'
 import { requestDetailLoader, type RequestDetailRoom } from '../../loaders/requestDetailLoader'
 import {
   getLineItemTotal,
+  getMaterialQuantity,
   getQuoteTotal,
   type QuoteLineItemCategory,
 } from '../../shared/quotePricing'
@@ -71,7 +72,35 @@ function toDraftLineItem(
 
 function createInitialLineItems(rooms: RequestDetailRoom[], quote: { line_items: Array<Parameters<typeof toDraftLineItem>[0]> } | null): DraftLineItem[] {
   if (quote) {
-    return quote.line_items.map(toDraftLineItem)
+    return quote.line_items.map((lineItem, index) => {
+      const draft = toDraftLineItem(lineItem, index)
+      const product = rooms.find(room => room.id === draft.room_id)?.product
+      if (
+        draft.category !== 'material'
+        || draft.unit !== 'sq ft'
+        || !product?.unit_type
+        || product.unit_type === 'Square Foot'
+        || product.square_footage_per_unit === null
+        || product.square_footage_per_unit <= 0
+        || !draft.base_sqft
+      ) {
+        return draft
+      }
+
+      const quantity = getMaterialQuantity(
+        Number(draft.base_sqft),
+        Number(draft.waste_pct),
+        product.square_footage_per_unit,
+        product.unit_type,
+      )
+      const unitPrice = Number(draft.unit_price)
+      return {
+        ...draft,
+        quantity: String(quantity),
+        unit: product.unit_type,
+        line_total: getLineItemTotal({quantity, unit_price: unitPrice}).toFixed(2),
+      }
+    })
   }
 
   const items: DraftLineItem[] = []
@@ -82,21 +111,35 @@ function createInitialLineItems(rooms: RequestDetailRoom[], quote: { line_items:
     }
 
     const materialUnitPrice = room.product?.unit_price
-    if (materialUnitPrice !== null && materialUnitPrice !== undefined && Number.isFinite(materialUnitPrice) && materialUnitPrice > 0) {
-      const quantity = roundSuggestedCost(area * 1.10) ?? area
+    const coveragePerUnit = room.product?.square_footage_per_unit
+    const unitType = room.product?.unit_type
+    if (
+      materialUnitPrice !== null
+      && materialUnitPrice !== undefined
+      && Number.isFinite(materialUnitPrice)
+      && materialUnitPrice > 0
+      && coveragePerUnit !== null
+      && coveragePerUnit !== undefined
+      && Number.isFinite(coveragePerUnit)
+      && coveragePerUnit > 0
+      && unitType
+    ) {
+      const quantity = getMaterialQuantity(area, 10, coveragePerUnit, unitType)
       const lineTotal = getLineItemTotal({quantity, unit_price: materialUnitPrice})
-      items.push({
-        id: `material-${room.id}`,
-        room_id: room.id,
-        category: 'material',
-        description: room.product?.product_name || 'Flooring material',
-        base_sqft: area.toFixed(2),
-        waste_pct: '10',
-        quantity: quantity.toFixed(2),
-        unit: 'sq ft',
-        unit_price: materialUnitPrice.toFixed(2),
-        line_total: lineTotal.toFixed(2),
-      })
+      if (quantity > 0 && quantity <= MAX_QUOTE_COST && lineTotal <= MAX_QUOTE_COST) {
+        items.push({
+          id: `material-${room.id}`,
+          room_id: room.id,
+          category: 'material',
+          description: room.product?.product_name || 'Flooring material',
+          base_sqft: area.toFixed(2),
+          waste_pct: '10',
+          quantity: quantity.toFixed(2),
+          unit: unitType === 'Square Foot' ? 'sq ft' : unitType,
+          unit_price: materialUnitPrice.toFixed(2),
+          line_total: lineTotal.toFixed(2),
+        })
+      }
     }
 
     const laborTotal = roundSuggestedCost(area * LABOR_RATE_PER_SQUARE_FOOT) ?? 0
@@ -145,6 +188,18 @@ function AnnaRequestDetailPage() {
   const [isRejecting, setIsRejecting] = useState(false)
   const [isQuoting, setIsQuoting] = useState(false)
   const [lineItems, setLineItems] = useState<DraftLineItem[]>(() => createInitialLineItems(rooms, quote))
+  const roomsMissingCatalogPricing = rooms.filter(room => room.product && (
+    room.product.unit_price === null
+    || room.product.unit_price <= 0
+    || room.product.square_footage_per_unit === null
+    || room.product.square_footage_per_unit <= 0
+    || room.product.unit_type === null
+  ))
+
+  function getMaterialUnit(roomId: number | null): string {
+    const unitType = rooms.find(room => room.id === roomId)?.product?.unit_type
+    return unitType === 'Square Foot' ? 'sq ft' : unitType || 'sq ft'
+  }
 
   function updateLineItem(id: string, field: keyof DraftLineItem, value: string | number | null) {
     setLineItems(items => items.map(item => {
@@ -159,17 +214,44 @@ function AnnaRequestDetailPage() {
         updated.waste_pct = '0'
         updated.quantity = '1'
       } else if (field === 'category' && value !== 'discount') {
-        updated.unit = value === 'material' || value === 'labor' ? 'sq ft' : 'flat'
+        updated.unit = value === 'material'
+          ? getMaterialUnit(updated.room_id)
+          : value === 'labor'
+            ? 'sq ft'
+            : 'flat'
         if (value === 'labor') {
           updated.waste_pct = '0'
         }
       }
+      if (field === 'room_id' && updated.category === 'material') {
+        updated.unit = getMaterialUnit(updated.room_id)
+      }
 
       const baseSqft = Number(updated.base_sqft)
       const wastePct = Number(updated.waste_pct)
-      if (updated.unit === 'sq ft' && Number.isFinite(baseSqft) && baseSqft > 0 && Number.isFinite(wastePct)) {
+      const roomProduct = rooms.find(room => room.id === updated.room_id)?.product
+      const productUnit = roomProduct?.unit_type === 'Square Foot' ? 'sq ft' : roomProduct?.unit_type
+      const usesCatalogPackage = updated.category === 'material'
+        && roomProduct !== null
+        && roomProduct !== undefined
+        && productUnit === updated.unit
+        && updated.unit !== 'sq ft'
+      if (
+        usesCatalogPackage
+        && roomProduct?.square_footage_per_unit
+        && Number.isFinite(baseSqft)
+        && baseSqft > 0
+        && Number.isFinite(wastePct)
+      ) {
+        updated.quantity = String(getMaterialQuantity(
+          baseSqft,
+          wastePct,
+          roomProduct.square_footage_per_unit,
+          roomProduct.unit_type || updated.unit,
+        ))
+      } else if (updated.unit === 'sq ft' && Number.isFinite(baseSqft) && baseSqft > 0 && Number.isFinite(wastePct)) {
         updated.quantity = (baseSqft * (updated.category === 'labor' ? 1 : 1 + wastePct / 100)).toFixed(2)
-      } else if (updated.unit !== 'sq ft') {
+      } else if (updated.unit !== 'sq ft' && !usesCatalogPackage) {
         updated.base_sqft = ''
         updated.waste_pct = '0'
         updated.quantity = '1'
@@ -281,6 +363,23 @@ function AnnaRequestDetailPage() {
     })
 
     for (const item of submittedLineItems) {
+      const roomProduct = item.room_id === null
+        ? null
+        : rooms.find(room => room.id === item.room_id)?.product
+      const productUnit = roomProduct?.unit_type === 'Square Foot' ? 'sq ft' : roomProduct?.unit_type
+      const isCatalogMaterial = item.category === 'material' && roomProduct !== null && roomProduct !== undefined
+      const expectedQuantity = item.base_sqft === null
+        ? null
+        : isCatalogMaterial
+          ? productUnit === item.unit && roomProduct.square_footage_per_unit !== null
+            ? getMaterialQuantity(
+              item.base_sqft,
+              item.waste_pct,
+              roomProduct.square_footage_per_unit,
+              roomProduct.unit_type || item.unit,
+            )
+            : null
+          : item.base_sqft * (item.category === 'labor' ? 1 : 1 + item.waste_pct / 100)
       if (
         !item.description
         || item.description.length > 200
@@ -293,13 +392,8 @@ function AnnaRequestDetailPage() {
         || !Number.isFinite(item.unit_price)
         || !Number.isFinite(item.line_total)
         || Math.abs(item.line_total - getLineItemTotal(item)) > 0.02
-        || (
-          item.base_sqft !== null
-          && Math.abs(
-            item.quantity
-            - item.base_sqft * (item.category === 'labor' ? 1 : 1 + item.waste_pct / 100),
-          ) > 0.02
-        )
+        || (isCatalogMaterial && expectedQuantity === null)
+        || (expectedQuantity !== null && Math.abs(item.quantity - expectedQuantity) > 0.02)
         || (item.category === 'discount'
           ? item.unit_price >= 0 || item.line_total >= 0
           : item.unit_price <= 0 || item.line_total <= 0)
@@ -522,7 +616,20 @@ function AnnaRequestDetailPage() {
               </label>
               <h3>Quote line items</h3>
               <p>Add as many material, labor, other, or discount lines as needed.</p>
-              {lineItems.map((item) => (
+              {roomsMissingCatalogPricing.length > 0 && (
+                <p className="billing-demo-note" role="status">
+                  Some selected products are missing price, coverage, or pricing-unit data. No automatic material estimate
+                  is available for those rooms; complete their catalog data before quoting.
+                </p>
+              )}
+              {lineItems.map((item) => {
+                const roomProduct = rooms.find(room => room.id === item.room_id)?.product
+                const productUnit = roomProduct?.unit_type === 'Square Foot' ? 'sq ft' : roomProduct?.unit_type
+                const isCatalogMaterial = item.category === 'material' && roomProduct !== null && roomProduct !== undefined
+                const isCatalogPackageLine = isCatalogMaterial
+                  && productUnit === item.unit
+                  && item.unit !== 'sq ft'
+                return (
                 <fieldset className="catalog-card" key={item.id}>
                   <legend>Line item</legend>
                   <label>
@@ -561,7 +668,7 @@ function AnnaRequestDetailPage() {
                       onChange={(event) => updateLineItem(item.id, 'description', event.target.value)}
                     />
                   </label>
-                  {item.unit === 'sq ft' && (
+                  {(item.unit === 'sq ft' || isCatalogPackageLine) && (
                     <>
                       <label>
                         Base square footage
@@ -597,12 +704,26 @@ function AnnaRequestDetailPage() {
                       value={item.unit}
                       onChange={(event) => updateLineItem(item.id, 'unit', event.target.value)}
                     >
-                      <option value="sq ft">Square feet</option>
-                      <option value="flat">Flat amount</option>
-                      <option value="each">Each</option>
-                      <option value="hour">Hour</option>
+                      {isCatalogMaterial && productUnit ? (
+                        <option value={productUnit}>{productUnit === 'sq ft' ? 'Square feet' : productUnit}</option>
+                      ) : (
+                        <>
+                          {item.unit !== 'sq ft' && !['flat', 'each', 'hour'].includes(item.unit) && (
+                            <option value={item.unit}>{item.unit}</option>
+                          )}
+                          <option value="sq ft">Square feet</option>
+                          <option value="flat">Flat amount</option>
+                          <option value="each">Each</option>
+                          <option value="hour">Hour</option>
+                        </>
+                      )}
                     </select>
                   </label>
+                  {isCatalogPackageLine && (
+                    <p className="quote-suggestion">
+                      Quantity is rounded up to whole {item.unit.toLowerCase()}s using the selected product&apos;s packaging coverage.
+                    </p>
+                  )}
                   <label>
                     Quantity
                     <input
@@ -613,7 +734,7 @@ function AnnaRequestDetailPage() {
                       type="number"
                       value={item.quantity}
                       onChange={(event) => updateLineItem(item.id, 'quantity', event.target.value)}
-                      readOnly={item.unit === 'sq ft'}
+                      readOnly={item.unit === 'sq ft' || isCatalogPackageLine}
                     />
                   </label>
                   <label>
@@ -637,7 +758,8 @@ function AnnaRequestDetailPage() {
                     Remove line item
                   </button>
                 </fieldset>
-              ))}
+                )
+              })}
               <button className="button button-secondary" type="button" onClick={addLineItem}>
                 Add line item
               </button>

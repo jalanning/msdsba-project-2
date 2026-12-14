@@ -510,6 +510,10 @@ h1 span {
   font-weight: 400;
 }
 
+.catalog-admin-list {
+  margin-top: 32px;
+}
+
 .catalog-disclaimer {
   margin: 20px 0 0;
   color: #938779;

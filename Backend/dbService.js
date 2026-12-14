@@ -877,9 +877,10 @@ class DbService{
       });
    }
 
-   async getCatalog(){
-      const rows = await new Promise((resolve, reject) => {
-         const query = `
+   async getCatalog(includeInactive = false){
+      const activeFilter = includeInactive ? '' : 'AND c.is_active = TRUE';
+      return queryPool(
+         `
             SELECT
                c.id,
                c.product_name,
@@ -891,21 +892,151 @@ class DbService{
                c.product_width_dimension_inches,
                c.product_length_dimension_inches,
                c.square_footage_per_unit,
-               c.description
-            FROM catalog c,
-                 pricing_units p,
-                 floor_types f,
-                 manufacturers m
-            WHERE c.floor_type_id = f.id
-              AND c.manufacturer_id = m.id
-              AND c.pricing_unit_id = p.id;
-         `;
-         connection.query(query, (err, results) => {
-            if(err) reject(new Error(err.message));
-            else resolve(results);
-         });
+               c.description,
+               c.is_active
+            FROM catalog c
+            LEFT JOIN pricing_units p ON c.pricing_unit_id = p.id
+            LEFT JOIN floor_types f ON c.floor_type_id = f.id
+            LEFT JOIN manufacturers m ON c.manufacturer_id = m.id
+            WHERE 1 = 1 ${activeFilter}
+            ORDER BY c.id;
+         `
+      );
+   }
+
+   async getCatalogOptions(){
+      const [floorTypes, manufacturers, pricingUnits] = await Promise.all([
+         queryPool('SELECT id, type_name AS label FROM floor_types ORDER BY type_name;'),
+         queryPool(
+            `
+               SELECT m.id, m.name AS label, COUNT(c.id) AS catalog_count
+               FROM manufacturers m
+               LEFT JOIN catalog c ON c.manufacturer_id = m.id
+               GROUP BY m.id, m.name
+               ORDER BY m.name;
+            `
+         ),
+         queryPool('SELECT id, unit_type AS label FROM pricing_units ORDER BY unit_type;')
+      ]);
+      return {floorTypes, manufacturers, pricingUnits};
+   }
+
+   async getPricingUnitTypes(){
+      return queryPool(
+         'SELECT unit_type FROM pricing_units WHERE unit_type IS NOT NULL ORDER BY unit_type;'
+      );
+   }
+
+   async getRequestRoomProducts(requestId){
+      return queryPool(
+         `
+            SELECT
+               r.id AS room_id,
+               c.id AS product_id,
+               p.unit_type,
+               c.square_footage_per_unit
+            FROM rooms r
+            LEFT JOIN catalog c ON r.catalog_id = c.id
+            LEFT JOIN pricing_units p ON c.pricing_unit_id = p.id
+            WHERE r.request_id = ?;
+         `,
+         [requestId]
+      );
+   }
+
+   async createManufacturer(name){
+      return queryPool('INSERT INTO manufacturers (name) VALUES (?);', [name]);
+   }
+
+   async updateManufacturer(id, name){
+      await queryPool('UPDATE manufacturers SET name = ? WHERE id = ?;', [name, id]);
+      const rows = await queryPool('SELECT id FROM manufacturers WHERE id = ?;', [id]);
+      return rows.length > 0;
+   }
+
+   async deleteManufacturer(id){
+      return withTransaction(async query => {
+         const manufacturers = await query(
+            'SELECT id FROM manufacturers WHERE id = ? FOR UPDATE;',
+            [id]
+         );
+         if (manufacturers.length === 0) {
+            return {notFound: true};
+         }
+
+         const products = await query(
+            'SELECT id FROM catalog WHERE manufacturer_id = ? LIMIT 1;',
+            [id]
+         );
+         if (products.length > 0) {
+            return {inUse: true};
+         }
+
+         await query('DELETE FROM manufacturers WHERE id = ?;', [id]);
+         return {deleted: true};
       });
-      return rows;
+   }
+
+   async createCatalogProduct(product){
+      return queryPool(
+         `
+            INSERT INTO catalog (
+               product_name,
+               floor_type_id,
+               manufacturer_id,
+               color,
+               pricing_unit_id,
+               unit_price,
+               product_width_dimension_inches,
+               product_length_dimension_inches,
+               square_footage_per_unit,
+               description
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+         `,
+         [
+            product.product_name,
+            product.floor_type_id,
+            product.manufacturer_id,
+            product.color,
+            product.pricing_unit_id,
+            product.unit_price,
+            product.product_width_dimension_inches,
+            product.product_length_dimension_inches,
+            product.square_footage_per_unit,
+            product.description
+         ]
+      );
+   }
+
+   async updateCatalogProduct(id, product){
+      await queryPool(
+         `
+            UPDATE catalog
+            SET product_name = ?, description = ?, color = ?, unit_price = ?,
+                product_width_dimension_inches = ?, product_length_dimension_inches = ?,
+                square_footage_per_unit = ?
+            WHERE id = ?;
+         `,
+         [
+            product.product_name,
+            product.description,
+            product.color,
+            product.unit_price,
+            product.product_width_dimension_inches,
+            product.product_length_dimension_inches,
+            product.square_footage_per_unit,
+            id
+         ]
+      );
+      const rows = await queryPool('SELECT id FROM catalog WHERE id = ?;', [id]);
+      return rows.length > 0;
+   }
+
+   async setCatalogProductActive(id, isActive){
+      await queryPool('UPDATE catalog SET is_active = ? WHERE id = ?;', [isActive, id]);
+      const rows = await queryPool('SELECT id FROM catalog WHERE id = ?;', [id]);
+      return rows.length > 0;
    }
 
    async getRequests(){

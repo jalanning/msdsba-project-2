@@ -68,6 +68,18 @@ function isValidDate(value) {
     return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
 }
 
+function areCatalogDimensionsValid(width, length) {
+    if (width === null && length === null) {
+        return true;
+    }
+    return typeof width === 'number'
+        && Number.isFinite(width)
+        && width > 0
+        && typeof length === 'number'
+        && Number.isFinite(length)
+        && length > 0;
+}
+
 
 app.post('/api/register/user', (request, response) => {
     console.log("app: register a client.");
@@ -175,6 +187,217 @@ app.get('/api/catalog', (request, response) => {
 
         });
 });    
+
+app.get('/api/admin/catalog', requireAuth, requireAdmin, async (request, response) => {
+   const db = dbService.getDbServiceInstance();
+   try {
+       const [products, options] = await Promise.all([
+           db.getCatalog(true),
+           db.getCatalogOptions()
+       ]);
+       response.json({data: {products, options}});
+   } catch (error) {
+       console.log(error);
+       response.status(500).json({error: 'Unable to load catalog'});
+   }
+});
+
+app.post('/api/admin/manufacturers', requireAuth, requireAdmin, async (request, response) => {
+   const name = typeof (request.body || {}).name === 'string' ? request.body.name.trim() : '';
+   if (!name || name.length > 50) {
+       return response.status(400).json({error: 'Manufacturer name is required and must be at most 50 characters'});
+   }
+
+   const db = dbService.getDbServiceInstance();
+   try {
+       const result = await db.createManufacturer(name);
+       response.status(201).json({data: {id: result.insertId}});
+   } catch (error) {
+       console.log(error);
+       response.status(500).json({error: 'Unable to add manufacturer'});
+   }
+});
+
+app.patch('/api/admin/manufacturers/:manufacturerId', requireAuth, requireAdmin, async (request, response) => {
+   const manufacturerId = Number(request.params.manufacturerId);
+   if (!Number.isSafeInteger(manufacturerId) || manufacturerId < 1) {
+       return response.status(400).json({error: 'Invalid manufacturer ID'});
+   }
+
+   const name = typeof (request.body || {}).name === 'string' ? request.body.name.trim() : '';
+   if (!name || name.length > 50) {
+       return response.status(400).json({error: 'Manufacturer name is required and must be at most 50 characters'});
+   }
+
+   const db = dbService.getDbServiceInstance();
+   try {
+       const found = await db.updateManufacturer(manufacturerId, name);
+       if (!found) {
+           return response.status(404).json({error: 'Manufacturer not found'});
+       }
+       response.json({data: {id: manufacturerId}});
+   } catch (error) {
+       console.log(error);
+       response.status(500).json({error: 'Unable to update manufacturer'});
+   }
+});
+
+app.delete('/api/admin/manufacturers/:manufacturerId', requireAuth, requireAdmin, async (request, response) => {
+   const manufacturerId = Number(request.params.manufacturerId);
+   if (!Number.isSafeInteger(manufacturerId) || manufacturerId < 1) {
+       return response.status(400).json({error: 'Invalid manufacturer ID'});
+   }
+
+   const db = dbService.getDbServiceInstance();
+   try {
+       const result = await db.deleteManufacturer(manufacturerId);
+       if (result.notFound) {
+           return response.status(404).json({error: 'Manufacturer not found'});
+       }
+       if (result.inUse) {
+           return response.status(409).json({error: 'Manufacturer is assigned to catalog items and cannot be deleted'});
+       }
+       response.json({data: {id: manufacturerId}});
+   } catch (error) {
+       console.log(error);
+       response.status(500).json({error: 'Unable to delete manufacturer'});
+   }
+});
+
+app.post('/api/admin/catalog', requireAuth, requireAdmin, async (request, response) => {
+   const body = request.body || {};
+   const productName = typeof body.product_name === 'string' ? body.product_name.trim() : '';
+   const description = body.description;
+   const color = typeof body.color === 'string' ? body.color.trim() : body.color === null ? null : undefined;
+   const productWidth = body.product_width_dimension_inches;
+   const productLength = body.product_length_dimension_inches;
+   const unitPrice = body.unit_price;
+   const squareFootagePerUnit = body.square_footage_per_unit;
+   const floorTypeId = body.floor_type_id;
+   const manufacturerId = body.manufacturer_id;
+   const pricingUnitId = body.pricing_unit_id;
+
+   if (!productName || productName.length > 50 || typeof description !== 'string' || description.trim().length > 200) {
+       return response.status(400).json({error: 'Product name is required and must be at most 50 characters; description must be at most 200 characters'});
+   }
+   if (color === undefined || (color !== null && color.length > 50)) {
+       return response.status(400).json({error: 'Color must be text of at most 50 characters'});
+   }
+   if (!areCatalogDimensionsValid(productWidth, productLength)) {
+       return response.status(400).json({error: 'Enter both positive product dimensions in inches, or leave both blank'});
+   }
+   if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 99999999.99) {
+       return response.status(400).json({error: 'Unit price must be a positive number'});
+   }
+   if (
+       typeof squareFootagePerUnit !== 'number'
+       || !Number.isFinite(squareFootagePerUnit)
+       || squareFootagePerUnit <= 0
+   ) {
+       return response.status(400).json({error: 'Square footage per unit must be a positive number'});
+   }
+   if (![floorTypeId, manufacturerId, pricingUnitId].every(value => Number.isSafeInteger(value) && value > 0)) {
+       return response.status(400).json({error: 'A valid flooring type, manufacturer, and pricing unit are required'});
+   }
+
+   const db = dbService.getDbServiceInstance();
+   try {
+       const result = await db.createCatalogProduct({
+           product_name: productName,
+           description: description.trim() || null,
+           color,
+           product_width_dimension_inches: productWidth,
+           product_length_dimension_inches: productLength,
+           unit_price: unitPrice,
+           square_footage_per_unit: squareFootagePerUnit,
+           floor_type_id: floorTypeId,
+           manufacturer_id: manufacturerId,
+           pricing_unit_id: pricingUnitId
+       });
+       response.status(201).json({data: {id: result.insertId}});
+   } catch (error) {
+       console.log(error);
+       response.status(500).json({error: 'Unable to add catalog item'});
+   }
+});
+
+app.patch('/api/admin/catalog/:productId', requireAuth, requireAdmin, async (request, response) => {
+   const productId = Number(request.params.productId);
+   if (!Number.isSafeInteger(productId) || productId < 1) {
+       return response.status(400).json({error: 'Invalid catalog product ID'});
+   }
+
+   const body = request.body || {};
+   const productName = typeof body.product_name === 'string' ? body.product_name.trim() : '';
+   const description = body.description;
+   const color = typeof body.color === 'string' ? body.color.trim() : body.color === null ? null : undefined;
+   const productWidth = body.product_width_dimension_inches;
+   const productLength = body.product_length_dimension_inches;
+   const unitPrice = body.unit_price;
+   const squareFootagePerUnit = body.square_footage_per_unit;
+   if (!productName || productName.length > 50 || typeof description !== 'string' || description.trim().length > 200) {
+       return response.status(400).json({error: 'Product name is required and must be at most 50 characters; description must be at most 200 characters'});
+   }
+   if (color === undefined || (color !== null && color.length > 50)) {
+       return response.status(400).json({error: 'Color must be text of at most 50 characters'});
+   }
+   if (!areCatalogDimensionsValid(productWidth, productLength)) {
+       return response.status(400).json({error: 'Enter both positive product dimensions in inches, or leave both blank'});
+   }
+   if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice) || unitPrice <= 0 || unitPrice > 99999999.99) {
+       return response.status(400).json({error: 'Unit price must be a positive number'});
+   }
+   if (
+       typeof squareFootagePerUnit !== 'number'
+       || !Number.isFinite(squareFootagePerUnit)
+       || squareFootagePerUnit <= 0
+   ) {
+       return response.status(400).json({error: 'Square footage per unit must be a positive number'});
+   }
+
+   const db = dbService.getDbServiceInstance();
+   try {
+       const found = await db.updateCatalogProduct(productId, {
+           product_name: productName,
+           description: description.trim() || null,
+           color,
+           product_width_dimension_inches: productWidth,
+           product_length_dimension_inches: productLength,
+           unit_price: unitPrice,
+           square_footage_per_unit: squareFootagePerUnit
+       });
+       if (!found) {
+           return response.status(404).json({error: 'Catalog product not found'});
+       }
+       response.json({data: {id: productId}});
+   } catch (error) {
+       console.log(error);
+       response.status(500).json({error: 'Unable to update catalog item'});
+   }
+});
+
+app.patch('/api/admin/catalog/:productId/active', requireAuth, requireAdmin, async (request, response) => {
+   const productId = Number(request.params.productId);
+   if (!Number.isSafeInteger(productId) || productId < 1) {
+       return response.status(400).json({error: 'Invalid catalog product ID'});
+   }
+   const body = request.body || {};
+   if (typeof body.is_active !== 'boolean') {
+       return response.status(400).json({error: 'Product status must be enabled or disabled'});
+   }
+
+   const db = dbService.getDbServiceInstance();
+   try {
+       const found = await db.setCatalogProductActive(productId, body.is_active);
+       if (!found) {
+           return response.status(404).json({error: 'Catalog product not found'});
+       }
+       response.json({data: {id: productId, is_active: body.is_active}});
+   } catch (error) {
+       console.log(error);
+       response.status(500).json({error: 'Unable to update catalog item status'});
+   }
+});
 
 app.get('/api/requests', requireAuth, requireAdmin, (request, response) => {
     console.log("app: get requests.");
@@ -574,7 +797,7 @@ app.post('/api/client/requests/:requestId/quotes/:quoteId/respond', requireAuth,
         });
 });
 
-app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, (request, response) => {
+app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, async (request, response) => {
     const requestId = Number(request.params.requestId);
     if (!Number.isSafeInteger(requestId) || requestId < 1) {
         return response.status(400).json({error: 'Invalid request ID'});
@@ -595,6 +818,25 @@ app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, (request, 
     if (lineItems.length > 100) {
         return response.status(400).json({error: 'A quote can contain at most 100 line items'});
     }
+    const db = dbService.getDbServiceInstance();
+    let roomProducts;
+    let pricingUnits;
+    try {
+        [roomProducts, pricingUnits] = await Promise.all([
+            db.getRequestRoomProducts(requestId),
+            db.getPricingUnitTypes()
+        ]);
+    } catch (error) {
+        console.log(error);
+        return response.status(500).json({error: 'Unable to load quote validation data'});
+    }
+    for (const {unit_type: unitType} of pricingUnits) {
+        if (typeof unitType === 'string' && unitType.trim()) {
+            allowedUnits.add(unitType);
+        }
+    }
+    const productsByRoomId = new Map(roomProducts.map(room => [Number(room.room_id), room]));
+
     for (const item of lineItems) {
         if (!item || !allowedCategories.has(item.category)) {
             return response.status(400).json({error: 'Quote line item categories must be material, labor, other, or discount'});
@@ -627,7 +869,7 @@ app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, (request, 
             return response.status(400).json({error: 'Quote line item quantity is outside the supported range'});
         }
         if (!allowedUnits.has(item.unit)) {
-            return response.status(400).json({error: 'Quote line item units must be sq ft, flat, each, or hour'});
+            return response.status(400).json({error: 'Quote line item unit is not supported'});
         }
         if (
             typeof item.unit_price !== 'number'
@@ -649,11 +891,26 @@ app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, (request, 
             || (item.category !== 'discount' && (item.unit_price <= 0 || item.line_total <= 0))) {
             return response.status(400).json({error: 'Charges must be positive and discounts must be negative'});
         }
-        const expectedQuantity = item.base_sqft === null
-            ? item.quantity
-            : item.base_sqft * (item.category === 'labor' ? 1 : 1 + item.waste_pct / 100);
+        let expectedQuantity = item.quantity;
+        const roomProduct = item.room_id === null ? null : productsByRoomId.get(item.room_id);
+        if (item.category === 'material' && roomProduct && roomProduct.product_id !== null) {
+            if (item.base_sqft === null) {
+                return response.status(400).json({error: 'Catalog material lines must include base square footage'});
+            }
+            const productUnit = roomProduct.unit_type === 'Square Foot' ? 'sq ft' : roomProduct.unit_type;
+            const coveragePerUnit = Number(roomProduct.square_footage_per_unit);
+            if (!productUnit || item.unit !== productUnit || !Number.isFinite(coveragePerUnit) || coveragePerUnit <= 0) {
+                return response.status(400).json({error: 'Material line unit or product coverage does not match the selected catalog item'});
+            }
+            const requiredSquareFeet = item.base_sqft * (1 + item.waste_pct / 100);
+            expectedQuantity = productUnit === 'sq ft'
+                ? Number(requiredSquareFeet.toFixed(2))
+                : Math.ceil(requiredSquareFeet / coveragePerUnit - 1e-10);
+        } else if (item.base_sqft !== null) {
+            expectedQuantity = item.base_sqft * (item.category === 'labor' ? 1 : 1 + item.waste_pct / 100);
+        }
         if (Math.abs(expectedQuantity - item.quantity) > 0.02) {
-            return response.status(400).json({error: 'Line item quantity does not match base square footage and waste percentage'});
+            return response.status(400).json({error: 'Line item quantity does not match its square-footage coverage and waste percentage'});
         }
         const expectedTotal = item.quantity * item.unit_price;
         if (Math.abs(expectedTotal - item.line_total) > 0.02) {
@@ -690,7 +947,6 @@ app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, (request, 
         return response.status(400).json({error: 'The quote total must be between 0 and 99,999,999.99'});
     }
 
-    const db = dbService.getDbServiceInstance();
     db.createQuote(requestId, body.installation_date, expectedVersion, totals, lineItems)
         .then(data => {
             if (!data) {

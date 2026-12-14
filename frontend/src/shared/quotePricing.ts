@@ -31,3 +31,16 @@ export function getLineItemTotal(
 ): number {
   return Number((Number(item.quantity) * Number(item.unit_price)).toFixed(2))
 }
+
+export function getMaterialQuantity(
+  baseSquareFeet: number,
+  wastePercent: number,
+  squareFeetPerUnit: number,
+  unitType: string,
+): number {
+  const requiredSquareFeet = baseSquareFeet * (1 + wastePercent / 100)
+  if (unitType === 'Square Foot') {
+    return Number(requiredSquareFeet.toFixed(2))
+  }
+  return Math.ceil(requiredSquareFeet / squareFeetPerUnit - 1e-10)
+}
