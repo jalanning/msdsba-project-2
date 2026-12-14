@@ -14,7 +14,7 @@ CREATE TABLE clients(
 
 CREATE TABLE requests( 
     id INT PRIMARY KEY AUTO_INCREMENT, 
-    client_id INT,  
+    client_id INT NOT NULL,  
     budget FLOAT, 
     notes VARCHAR(400),
     address VARCHAR(50),
@@ -40,8 +40,8 @@ CREATE TABLE pricing_units(
 CREATE TABLE catalog(
     id INT PRIMARY KEY AUTO_INCREMENT,
     product_name VARCHAR(50) NOT NULL,
-    floor_type_id INT,
-    manufacturer_id INT,
+    floor_type_id INT NOT NULL,
+    manufacturer_id INT NOT NULL,
     color VARCHAR(50),
     pricing_unit_id INT NOT NULL,
     unit_price FLOAT NOT NULL,
@@ -59,10 +59,10 @@ CREATE TABLE catalog(
 
 CREATE TABLE rooms( 
     id INT PRIMARY KEY AUTO_INCREMENT, 
-    request_id INT,  
+    request_id INT NOT NULL,  
     room_type VARCHAR(50),
     square_footage FLOAT, 
-    catalog_id INT,
+    catalog_id INT NOT NULL,
     material_current VARCHAR(50),
     preference_design VARCHAR(50),
     removal_required BOOLEAN, 
@@ -72,7 +72,7 @@ CREATE TABLE rooms(
 
 CREATE TABLE photos( 
     id INT PRIMARY KEY AUTO_INCREMENT, 
-    request_id INT,  
+    request_id INT NOT NULL,  
     photo LONGBLOB,
     photo_number INT NOT NULL,
     FOREIGN KEY(request_id) REFERENCES requests(id),
@@ -94,7 +94,7 @@ CREATE TABLE anna_request_responses(
 
 CREATE TABLE anna_request_rejection_responses(
     id INT PRIMARY KEY AUTO_INCREMENT,
-    request_response_id INT,
+    request_response_id INT NOT NULL,
     reason VARCHAR(200),
     FOREIGN KEY(request_response_id) REFERENCES anna_request_responses(id)
 );
@@ -194,7 +194,7 @@ CREATE TABLE line_items(
 -- Order status transitions are validated by the application.
 CREATE TABLE orders(
    id INT PRIMARY KEY AUTO_INCREMENT,
-   client_response_id INT,
+   client_response_id INT NOT NULL,
    install_date DATETIME,
    actual_install_date DATE,
    completion_date DATETIME,
@@ -286,6 +286,71 @@ CREATE TABLE payments(
    FOREIGN KEY(client_id) REFERENCES clients(id)
 );
 
+-- DEMO CLIENT ACCOUNTS
+-- These fictional accounts share the demo password 123.
+-- Passwords are stored as a bcrypt hash, with fictional 16-digit card numbers
+-- and signintime values aligned to each client's request/workflow timeline.
+INSERT INTO clients (
+    email,
+    password,
+    firstname,
+    lastname,
+    credit_card_number,
+    phone_number,
+    address,
+    signintime
+) VALUES
+('alex.morgan@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Alex', 'Morgan', '4532891044124242', '555-0101', '101 Sample Way', '2026-12-01 15:52:10'),
+('jamie.taylor@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Jamie', 'Taylor', '4716902358411881', '555-0102', '202 Sample Way', '2026-12-05 10:08:45'),
+('riley.jordan@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Riley', 'Jordan', '5398120477633109', '555-0103', '303 Sample Way', '2026-04-08 13:39:20'),
+('casey.brown@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Casey', 'Brown', '5425198430275510', '555-0104', '404 Sample Way', '2026-05-09 11:54:15'),
+('avery.wilson@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Avery', 'Wilson', '4921740836156428', '555-0105', '505 Sample Way', '2026-12-11 16:20:30'),
+('morgan.davis@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Morgan', 'Davis', '4012888812397734', '555-0106', '606 Sample Way', '2026-11-17 08:51:40'),
+('quinn.garcia@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Quinn', 'Garcia', '5105105105109012', '555-0107', '707 Sample Way', '2026-12-11 14:15:00'),
+('parker.miller@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Parker', 'Miller', '4485912063742591', '555-0108', '808 Sample Way', '2026-12-11 18:05:12'),
+('reese.anderson@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Reese', 'Anderson', '5271094836218047', '555-0109', '909 Sample Way', '2026-12-12 11:42:35'),
+('skyler.thomas@example.test', '$2b$10$2CzLW5fDWb95oNumQwYfROOFiJMGm264egQ2lEgAKPWdDiZwsfGvO', 'Skyler', 'Thomas', '4815239074163985', '555-0110', '1010 Sample Way', '2026-12-13 15:27:50');
+
+-- DEMO REQUESTS
+-- Three sample flooring requests for each demo client (IDs 1 through 10).
+INSERT INTO requests (
+    client_id,
+    budget,
+    notes,
+    address,
+    installation_date
+) VALUES
+(1, 6500.00, 'Replace the living room flooring with a durable wood finish.', '101 Sample Way', '2027-01-15'),
+(1, 3200.00, 'Install water-resistant flooring in the kitchen.', '101 Sample Way', '2027-02-12'),
+(1, 4800.00, 'Update the upstairs bedrooms with a neutral flooring style.', '101 Sample Way', '2027-03-20'),
+(2, 7200.00, 'Replace flooring throughout the main living area.', '202 Sample Way', '2027-01-22'),
+(2, 2800.00, 'Install easy-care flooring in the entry and hallway.', '202 Sample Way', '2027-02-18'),
+(2, 5100.00, 'Refresh the bedrooms with a warm wood appearance.', '202 Sample Way', '2027-03-25'),
+(3, 5900.00, 'Install new flooring in the living room and dining area.', '303 Sample Way', '2027-01-18'),
+(3, 3500.00, 'Replace the bathroom flooring with a tile finish.', '303 Sample Way', '2027-02-22'),
+(3, 4400.00, 'Update a home office with durable low-maintenance flooring.', '303 Sample Way', '2027-03-28'),
+(4, 8100.00, 'Replace the first-floor flooring with a consistent finish.', '404 Sample Way', '2027-01-25'),
+(4, 3000.00, 'Install new flooring in the laundry room and mudroom.', '404 Sample Way', '2027-02-15'),
+(4, 5600.00, 'Refresh the primary bedroom and closet flooring.', '404 Sample Way', '2027-03-18'),
+(5, 6700.00, 'Install scratch-resistant flooring in the family room.', '505 Sample Way', '2027-01-30'),
+(5, 3900.00, 'Replace the kitchen and breakfast area flooring.', '505 Sample Way', '2027-02-25'),
+(5, 4600.00, 'Update two bedrooms with a coordinated flooring style.', '505 Sample Way', '2027-03-30'),
+(6, 7500.00, 'Replace flooring in the living room and adjacent hallway.', '606 Sample Way', '2027-01-20'),
+(6, 2700.00, 'Install new flooring in a small guest bathroom.', '606 Sample Way', '2027-02-20'),
+(6, 5300.00, 'Refresh the basement recreation area with resilient flooring.', '606 Sample Way', '2027-03-22'),
+(7, 6200.00, 'Install new flooring in the living room and dining room.', '707 Sample Way', '2027-01-27'),
+(7, 3300.00, 'Replace the entryway and hallway flooring.', '707 Sample Way', '2027-02-27'),
+(7, 4900.00, 'Update the bedrooms with a soft neutral color palette.', '707 Sample Way', '2027-03-27'),
+(8, 8400.00, 'Replace flooring in the main living space and kitchen.', '808 Sample Way', '2027-01-16'),
+(8, 3100.00, 'Install water-resistant flooring in two bathrooms.', '808 Sample Way', '2027-02-16'),
+(8, 5700.00, 'Refresh the upstairs hallway and bedrooms.', '808 Sample Way', '2027-03-16'),
+(9, 6900.00, 'Install durable flooring in the family room and play area.', '909 Sample Way', '2027-01-24'),
+(9, 3600.00, 'Replace the kitchen flooring with a stone-look finish.', '909 Sample Way', '2027-02-24'),
+(9, 5200.00, 'Update the primary suite with a coordinated finish.', '909 Sample Way', '2027-03-24'),
+(10, 7800.00, 'Replace flooring across the open-plan living and dining area.', '1010 Sample Way', '2027-01-29'),
+(10, 3400.00, 'Install tile-style flooring in the kitchen and pantry.', '1010 Sample Way', '2027-02-28'),
+(10, 5000.00, 'Refresh the guest rooms with durable flooring.', '1010 Sample Way', '2027-03-29');
+
 -- FLOOR TYPES
 INSERT INTO floor_types (type_name) VALUES
 ('Hardwood'),
@@ -338,136 +403,447 @@ INSERT INTO catalog (
     square_footage_per_unit,
     description
 ) VALUES
+('Oak Elegance', 1, 1, 'Natural Oak', 1, 89.99, 5.0, 48.0, 20.5, 'Premium solid oak hardwood flooring with matte finish.'),
+('Mountain Maple', 2, 6, 'Maple', 2, 54.99, 7.5, 50.0, 24.0, 'Scratch resistant laminate suitable for residential use.'),
+('Coastal Driftwood', 3, 4, 'Weathered Gray', 3, 72.50, 7.0, 60.0, 22.3, 'Waterproof luxury vinyl plank with attached underlayment.'),
+('Urban Slate', 4, 7, 'Charcoal', 3, 68.95, 18.0, 18.0, 27.0, 'Modern luxury vinyl tile with stone appearance.'),
+('Tuscan Beige', 5, 10, 'Beige', 2, 44.50, 12.0, 24.0, 16.0, 'Durable ceramic tile for kitchens and bathrooms.'),
+('Arctic Marble', 6, 10, 'White', 2, 59.95, 24.0, 24.0, 18.5, 'Porcelain tile featuring marble-inspired visuals.'),
+('Heritage Hickory', 7, 9, 'Hickory Brown', 1, 95.25, 6.5, 48.0, 21.2, 'Engineered wood flooring with multi-layer construction.'),
+('Eco Bamboo Select', 8, 3, 'Golden Bamboo', 5, 79.99, 5.1, 72.0, 23.8, 'Sustainably sourced bamboo flooring with UV coating.'),
+('Metro Carpet Tile', 9, 8, 'Graphite', 9, 39.95, 24.0, 24.0, 40.0, 'Commercial-grade carpet tiles designed for offices.'),
+('Classic Travertine', 10, 5, 'Cream', 10, 84.50, 16.0, 16.0, 14.2, 'Natural stone flooring with authentic travertine texture.');
 
-(
-    'Oak Elegance',
-    1,
-    1,
-    'Natural Oak',
-    1,
-    89.99,
-    5.0,
-    48.0,
-    20.5,
-    'Premium solid oak hardwood flooring with matte finish.'
-),
+-- DEMO ROOMS
+-- Room specifications across all 30 requests (covering both removal_required
+-- states and catalog flooring selections).
+INSERT INTO rooms (
+    id,
+    request_id,
+    room_type,
+    square_footage,
+    catalog_id,
+    material_current,
+    preference_design,
+    removal_required
+) VALUES
+(1, 1, 'Living Room', 420.00, 1, 'Plush Carpet', 'Natural Matte Oak', TRUE),
+(2, 1, 'Dining Nook', 140.00, 7, 'Aged Laminate', 'Warm Hickory Plank', TRUE),
+(3, 2, 'Kitchen', 195.00, 3, 'Sheet Vinyl', 'Waterproof Driftwood', FALSE),
+(4, 3, 'Primary Bedroom', 260.00, 2, 'Builder Carpet', 'Neutral Satin Maple', TRUE),
+(5, 3, 'Guest Bedroom', 180.00, 2, 'Builder Carpet', 'Neutral Satin Maple', FALSE),
+(6, 4, 'Main Living Area', 480.00, 7, 'Worn Hardwood', 'Handscraped Hickory', TRUE),
+(7, 5, 'Entry & Hallway', 160.00, 4, 'Linoleum', 'Charcoal Slate Tile', FALSE),
+(8, 6, 'Master Suite', 310.00, 1, 'Carpet', 'Warm Oak Finish', TRUE),
+(9, 7, 'Living & Dining', 520.00, 1, 'Tile', 'Solid Oak Plank', TRUE),
+(10, 8, 'Primary Bathroom', 110.00, 6, 'Ceramic Tile', 'White Veined Marble', TRUE),
+(11, 9, 'Home Office', 220.00, 9, 'Low-Pile Carpet', 'Modular Graphite Tile', FALSE),
+(12, 10, 'Great Room', 540.00, 3, 'Engineered Plank', 'Coastal Gray LVP', TRUE),
+(13, 10, 'First-Floor Den', 280.00, 8, 'Carpet', 'Golden Strand Bamboo', FALSE),
+(14, 11, 'Laundry & Mudroom', 145.00, 5, 'Concrete Slab', 'Tuscan Ceramic Tile', FALSE),
+(15, 12, 'Primary Bedroom', 290.00, 7, 'Carpet', 'Hickory Engineered', TRUE),
+(16, 13, 'Family Room', 380.00, 2, 'Laminate', 'Scratch-Resistant Maple', TRUE),
+(17, 14, 'Kitchen', 240.00, 5, 'Vinyl Tile', 'Neutral Ceramic', FALSE),
+(18, 14, 'Breakfast Nook', 90.00, 5, 'Vinyl Tile', 'Coordinated Trim Match', FALSE),
+(19, 15, 'Bedroom 1', 175.00, 1, 'Carpet', 'Matte Natural Oak', TRUE),
+(20, 15, 'Bedroom 2', 165.00, 1, 'Carpet', 'Matte Natural Oak', TRUE),
+(21, 16, 'Living & Hallway', 400.00, 8, 'Parquet Wood', 'Golden Bamboo', TRUE),
+(22, 17, 'Guest Bathroom', 85.00, 10, 'Linoleum', 'Cream Travertine', FALSE),
+(23, 18, 'Basement Rec Room', 450.00, 3, 'Concrete', 'Waterproof LVP', FALSE),
+(24, 19, 'Living & Dining', 360.00, 4, 'Laminate', 'Urban Slate Look', TRUE),
+(25, 20, 'Entryway & Hallway', 150.00, 10, 'Ceramic Tile', 'Natural Stone Cream', TRUE),
+(26, 21, 'Upstairs Bedrooms', 340.00, 2, 'Carpet', 'Warm Maple Neutral', FALSE),
+(27, 22, 'Open Living & Kitchen', 460.00, 3, 'Hardwood', 'Coastal Driftwood LVP', TRUE),
+(28, 23, 'Master & Guest Baths', 155.00, 6, 'Old Ceramic', 'Arctic Porcelain', TRUE),
+(29, 24, 'Upstairs Hall & Rooms', 320.00, 7, 'Carpet', 'Heritage Hickory', FALSE),
+(30, 25, 'Family Play Area', 350.00, 2, 'Foam Mat & Carpet', 'Mountain Maple', FALSE),
+(31, 26, 'Kitchen Floor', 210.00, 4, 'Peel-and-Stick', 'Urban Slate', TRUE),
+(32, 27, 'Primary Suite', 295.00, 8, 'Carpet', 'Eco Bamboo Select', TRUE),
+(33, 28, 'Open Living & Dining', 490.00, 1, 'Engineered Wood', 'Oak Elegance', TRUE),
+(34, 29, 'Kitchen & Pantry', 230.00, 5, 'Vinyl', 'Tuscan Beige Ceramic', FALSE),
+(35, 30, 'Guest Rooms', 275.00, 9, 'Old Carpet', 'Metro Carpet Tile', FALSE);
 
-(
-    'Mountain Maple',
-    2,
-    6,
-    'Maple',
-    2,
-    54.99,
-    7.5,
-    50.0,
-    24.0,
-    'Scratch resistant laminate suitable for residential use.'
-),
+-- DEMO PHOTOS
+-- Valid 1x1 PNG sample blobs covering single and multi-photo slots (1 through
+-- 3).
+INSERT INTO photos (
+    id,
+    request_id,
+    photo,
+    photo_number
+) VALUES
+(1, 1, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII='), 1),
+(2, 1, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mN89h8AAtEB5fM6r4sAAAAASUVORK5CYII='), 2),
+(3, 2, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC'), 1),
+(4, 4, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII='), 1),
+(5, 7, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mN89h8AAtEB5fM6r4sAAAAASUVORK5CYII='), 1),
+(6, 10, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII='), 1),
+(7, 10, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mN89h8AAtEB5fM6r4sAAAAASUVORK5CYII='), 2),
+(8, 10, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC'), 3),
+(9, 14, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII='), 1),
+(10, 16, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mN89h8AAtEB5fM6r4sAAAAASUVORK5CYII='), 1),
+(11, 19, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC'), 1),
+(12, 22, FROM_BASE64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1cAAAAASUVORK5CYII='), 1);
 
-(
-    'Coastal Driftwood',
-    3,
-    4,
-    'Weathered Gray',
-    3,
-    72.50,
-    7.0,
-    60.0,
-    22.3,
-    'Waterproof luxury vinyl plank with attached underlayment.'
-),
+-- DEMO ANNA REQUEST RESPONSES (INITIAL QUOTES & REJECTION)
+-- Initial quoted/rejected responses; revised response #15 is inserted after
+-- counter_proposals.
+INSERT INTO anna_request_responses (
+    id,
+    request_id,
+    date,
+    response,
+    counter_proposal_id
+) VALUES
+(1, 1, '2026-03-01 10:00:00', 'quoted', NULL),
+(2, 2, '2026-03-17 09:30:00', 'quoted', NULL),
+(3, 3, '2026-11-28 11:00:00', 'quoted', NULL),
+(4, 4, '2026-03-21 13:15:00', 'quoted', NULL),
+(5, 5, '2026-12-02 10:20:00', 'quoted', NULL),
+(6, 7, '2026-04-02 15:00:00', 'rejected', NULL),
+(7, 8, '2026-04-04 14:10:00', 'quoted', NULL),
+(8, 9, '2026-04-06 16:00:00', 'quoted', NULL),
+(9, 10, '2026-04-10 09:00:00', 'quoted', NULL),
+(10, 11, '2026-05-01 12:00:00', 'quoted', NULL),
+(11, 13, '2026-12-10 09:45:00', 'quoted', NULL),
+(12, 16, '2026-03-08 10:00:00', 'quoted', NULL),
+(13, 17, '2026-11-15 10:30:00', 'quoted', NULL),
+(14, 19, '2026-11-18 11:15:00', 'quoted', NULL),
+(16, 20, '2026-11-25 14:00:00', 'quoted', NULL);
 
-(
-    'Urban Slate',
-    4,
-    7,
-    'Charcoal',
-    3,
-    68.95,
-    18.0,
-    18.0,
-    27.0,
-    'Modern luxury vinyl tile with stone appearance.'
-),
+-- DEMO REQUEST REJECTION REASONS
+-- Explanation for Anna's rejected response #6 (Riley Jordan request #7).
+INSERT INTO anna_request_rejection_responses (
+    id,
+    request_response_id,
+    reason
+) VALUES
+(1, 6, 'Requested budget of $5,900 is below material and subfloor removal costs for 520 sq ft of solid oak flooring.');
 
-(
-    'Tuscan Beige',
-    5,
-    10,
-    'Beige',
-    2,
-    44.50,
-    12.0,
-    24.0,
-    16.0,
-    'Durable ceramic tile for kitchens and bathrooms.'
-),
+-- DEMO QUOTES (INITIAL VERSIONS)
+-- Quote version 1 headers matching itemized line_items sums and CHECK
+-- constraints.
+INSERT INTO quotes (
+    id,
+    request_response_id,
+    installation_date,
+    estimated_material_cost,
+    estimated_labor_cost,
+    total_extra_costs,
+    total_discounts,
+    final_estimated_total,
+    version_number
+) VALUES
+(1, 1, '2027-01-15', 2831.77, 2520.00, 275.00, 0.00, 5626.77, 1),
+(2, 2, '2027-02-12', 725.00, 682.50, 120.00, -75.00, 1452.50, 1),
+(3, 3, '2027-03-20', 1154.79, 1650.00, 0.00, 0.00, 2804.79, 1),
+(4, 4, '2027-01-22', 2381.25, 2280.00, 190.00, 0.00, 4851.25, 1),
+(5, 5, '2027-02-18', 482.65, 680.00, 0.00, 0.00, 1162.65, 1),
+(6, 7, '2027-02-22', 419.65, 825.00, 240.00, 0.00, 1484.65, 1),
+(7, 8, '2027-03-28', 239.70, 660.00, 0.00, 0.00, 899.70, 1),
+(8, 9, '2027-01-25', 2997.37, 3362.00, 180.00, -200.00, 6339.37, 1),
+(9, 10, '2027-02-15', 445.00, 870.00, 0.00, 0.00, 1315.00, 1),
+(10, 11, '2027-01-30', 989.82, 1368.00, 0.00, 0.00, 2357.82, 1),
+(11, 12, '2027-01-20', 1519.81, 1800.00, 0.00, 0.00, 3319.81, 1),
+(12, 13, '2027-02-20', 591.50, 680.00, 0.00, 0.00, 1271.50, 1),
+(13, 14, '2027-01-27', 1034.25, 1440.00, 0.00, 0.00, 2474.25, 1),
+(15, 16, '2027-02-27', 1014.00, 1087.50, 0.00, 0.00, 2101.50, 1);
 
-(
-    'Arctic Marble',
-    6,
-    10,
-    'White',
-    2,
-    59.95,
-    24.0,
-    24.0,
-    18.5,
-    'Porcelain tile featuring marble-inspired visuals.'
-),
+-- DEMO CLIENT RESPONSES (INITIAL QUOTES)
+-- Demonstrates accepted, countered, and declined client decisions (Quote #10
+-- stays open).
+INSERT INTO client_responses (
+    id,
+    quote_id,
+    response,
+    date
+) VALUES
+(1, 1, 'countered', '2026-03-02 18:10:00'),
+(3, 2, 'accepted', '2026-03-18 11:00:00'),
+(4, 3, 'accepted', '2026-12-01 16:00:00'),
+(5, 4, 'accepted', '2026-03-22 16:45:00'),
+(6, 5, 'accepted', '2026-12-05 10:15:00'),
+(7, 6, 'countered', '2026-04-06 09:20:00'),
+(8, 7, 'declined', '2026-04-08 13:45:00'),
+(9, 8, 'accepted', '2026-04-12 10:30:00'),
+(10, 9, 'accepted', '2026-05-03 14:00:00'),
+(11, 11, 'accepted', '2026-03-10 15:10:00'),
+(12, 12, 'accepted', '2026-11-17 09:00:00'),
+(13, 13, 'accepted', '2026-11-20 12:00:00'),
+(14, 15, 'accepted', '2026-11-27 17:30:00');
 
-(
-    'Heritage Hickory',
-    7,
-    9,
-    'Hickory Brown',
-    1,
-    95.25,
-    6.5,
-    48.0,
-    21.2,
-    'Engineered wood flooring with multi-layer construction.'
-),
+-- DEMO COUNTER PROPOSALS
+-- Includes one counterproposal with a suggested price and one note-only
+-- schedule counter.
+INSERT INTO counter_proposals (
+    id,
+    client_response_id,
+    note,
+    suggested_price,
+    date
+) VALUES
+(1, 1, 'Could we reduce the combined labor rate if both living room and dining nook are installed in one trip?', 5050.00, '2026-03-02 18:10:00'),
+(2, 7, 'Please delay installation by one week and let me know if I can handle old tile haul-away myself.', NULL, '2026-04-06 09:20:00');
 
-(
-    'Eco Bamboo Select',
-    8,
-    3,
-    'Golden Bamboo',
-    5,
-    79.99,
-    5.1,
-    72.0,
-    23.8,
-    'Sustainably sourced bamboo flooring with UV coating.'
-),
+-- DEMO REVISED QUOTE AFTER COUNTER PROPOSAL
+-- Links Anna's revised response #15 to counter_proposal #1 and records
+-- accepted Quote #14 (v2).
+INSERT INTO anna_request_responses (
+    id,
+    request_id,
+    date,
+    response,
+    counter_proposal_id
+) VALUES
+(15, 1, '2026-03-04 11:30:00', 'quoted', 1);
 
-(
-    'Metro Carpet Tile',
-    9,
-    8,
-    'Graphite',
-    9,
-    39.95,
-    24.0,
-    24.0,
-    40.0,
-    'Commercial-grade carpet tiles designed for offices.'
-),
+INSERT INTO quotes (
+    id,
+    request_response_id,
+    installation_date,
+    estimated_material_cost,
+    estimated_labor_cost,
+    total_extra_costs,
+    total_discounts,
+    final_estimated_total,
+    version_number
+) VALUES
+(14, 15, '2027-01-15', 2831.77, 2240.00, 275.00, -300.00, 5046.77, 2);
 
-(
-    'Classic Travertine',
-    10,
-    5,
-    'Cream',
-    10,
-    84.50,
-    16.0,
-    16.0,
-    14.2,
-    'Natural stone flooring with authentic travertine texture.'
-);
+INSERT INTO client_responses (
+    id,
+    quote_id,
+    response,
+    date
+) VALUES
+(2, 14, 'accepted', '2026-03-05 14:20:00');
+
+-- DEMO QUOTE LINE ITEMS
+-- Covers material, labor, other, and discount line items summing to each
+-- quote's totals.
+INSERT INTO line_items (
+    id,
+    quote_id,
+    room_id,
+    catalog_id,
+    catalog_square_footage_per_unit,
+    category,
+    description,
+    base_sqft,
+    waste_pct,
+    quantity,
+    unit,
+    unit_price,
+    line_total
+) VALUES
+(1, 1, 1, 1, 20.50, 'material', 'Oak Elegance - Living Room (23 boxes w/ 10% waste)', 420.00, 10.00, 23.00, 'Box', 89.99, 2069.77),
+(2, 1, 2, 7, 21.20, 'material', 'Heritage Hickory - Dining Nook (8 boxes w/ 10% waste)', 140.00, 10.00, 8.00, 'Box', 95.25, 762.00),
+(3, 1, 1, NULL, NULL, 'labor', 'Hardwood installation and old carpet removal (560 sqft)', 560.00, 0.00, 560.00, 'Square Foot', 4.50, 2520.00),
+(4, 1, NULL, NULL, NULL, 'other', 'Furniture moving and floor transition molding', NULL, 0.00, 1.00, 'Piece', 275.00, 275.00),
+(5, 2, 3, 3, 22.30, 'material', 'Coastal Driftwood - Kitchen (10 cartons w/ 10% waste)', 195.00, 10.00, 10.00, 'Carton', 72.50, 725.00),
+(6, 2, 3, NULL, NULL, 'labor', 'Waterproof vinyl plank installation (195 sqft)', 195.00, 0.00, 195.00, 'Square Foot', 3.50, 682.50),
+(7, 2, NULL, NULL, NULL, 'other', 'Kitchen appliance disconnect/reconnect allowance', NULL, 0.00, 1.00, 'Piece', 120.00, 120.00),
+(8, 2, NULL, NULL, NULL, 'discount', 'Repeat client kitchen bundle discount', NULL, 0.00, 1.00, 'Piece', -75.00, -75.00),
+(9, 3, 4, 2, 24.00, 'material', 'Mountain Maple - Primary Bedroom (12 cases w/ 10% waste)', 260.00, 10.00, 12.00, 'Case', 54.99, 659.88),
+(10, 3, 5, 2, 24.00, 'material', 'Mountain Maple - Guest Bedroom (9 cases w/ 10% waste)', 180.00, 10.00, 9.00, 'Case', 54.99, 494.91),
+(11, 3, 4, NULL, NULL, 'labor', 'Laminate installation and carpet haul-away (440 sqft)', 440.00, 0.00, 440.00, 'Square Foot', 3.75, 1650.00),
+(12, 4, 6, 7, 21.20, 'material', 'Heritage Hickory - Main Living Area (25 boxes w/ 10%)', 480.00, 10.00, 25.00, 'Box', 95.25, 2381.25),
+(13, 4, 6, NULL, NULL, 'labor', 'Hardwood tear-out and new plank installation (480 sqft)', 480.00, 0.00, 480.00, 'Square Foot', 4.75, 2280.00),
+(14, 4, NULL, NULL, NULL, 'other', 'Moisture barrier underlayment roll', NULL, 0.00, 2.00, 'Roll', 95.00, 190.00),
+(15, 5, 7, 4, 27.00, 'material', 'Urban Slate - Entry & Hallway (7 cartons w/ 10% waste)', 160.00, 10.00, 7.00, 'Carton', 68.95, 482.65),
+(16, 5, 7, NULL, NULL, 'labor', 'LVT installation and subfloor skim coat (160 sqft)', 160.00, 0.00, 160.00, 'Square Foot', 4.25, 680.00),
+(17, 6, 10, 6, 18.50, 'material', 'Arctic Marble - Primary Bathroom (7 cases w/ 12% waste)', 110.00, 12.00, 7.00, 'Case', 59.95, 419.65),
+(18, 6, 10, NULL, NULL, 'labor', 'Porcelain tile demo, mortar, and grouting (110 sqft)', 110.00, 0.00, 110.00, 'Square Foot', 7.50, 825.00),
+(19, 6, NULL, NULL, NULL, 'other', 'Waterproof membrane and debris haul-away', NULL, 0.00, 1.00, 'Piece', 240.00, 240.00),
+(20, 7, 11, 9, 40.00, 'material', 'Metro Carpet Tile - Home Office (6 packs w/ 8% waste)', 220.00, 8.00, 6.00, 'Pack', 39.95, 239.70),
+(21, 7, 11, NULL, NULL, 'labor', 'Carpet tile adhesive and layout installation (220 sqft)', 220.00, 0.00, 220.00, 'Square Foot', 3.00, 660.00),
+(22, 8, 12, 3, 22.30, 'material', 'Coastal Driftwood - Great Room (27 cartons w/ 10%)', 540.00, 10.00, 27.00, 'Carton', 72.50, 1957.50),
+(23, 8, 13, 8, 23.80, 'material', 'Eco Bamboo Select - First-Floor Den (13 bundles w/ 10%)', 280.00, 10.00, 13.00, 'Bundle', 79.99, 1039.87),
+(24, 8, 12, NULL, NULL, 'labor', 'Multi-room floor prep and installation (820 sqft)', 820.00, 0.00, 820.00, 'Square Foot', 4.10, 3362.00),
+(25, 8, NULL, NULL, NULL, 'other', 'Flush bamboo stair nosing and transitions', NULL, 0.00, 4.00, 'Piece', 45.00, 180.00),
+(26, 8, NULL, NULL, NULL, 'discount', 'Large whole-first-floor volume discount', NULL, 0.00, 1.00, 'Piece', -200.00, -200.00),
+(27, 9, 14, 5, 16.00, 'material', 'Tuscan Beige - Laundry & Mudroom (10 cases w/ 10%)', 145.00, 10.00, 10.00, 'Case', 44.50, 445.00),
+(28, 9, 14, NULL, NULL, 'labor', 'Ceramic tile setting and grouting (145 sqft)', 145.00, 0.00, 145.00, 'Square Foot', 6.00, 870.00),
+(29, 10, 16, 2, 24.00, 'material', 'Mountain Maple - Family Room (18 cases w/ 10% waste)', 380.00, 10.00, 18.00, 'Case', 54.99, 989.82),
+(30, 10, 16, NULL, NULL, 'labor', 'Laminate removal and floating install (380 sqft)', 380.00, 0.00, 380.00, 'Square Foot', 3.60, 1368.00),
+(31, 11, 21, 8, 23.80, 'material', 'Eco Bamboo Select - Living & Hallway (19 bundles w/ 10%)', 400.00, 10.00, 19.00, 'Bundle', 79.99, 1519.81),
+(32, 11, 21, NULL, NULL, 'labor', 'Parquet removal and bamboo plank install (400 sqft)', 400.00, 0.00, 400.00, 'Square Foot', 4.50, 1800.00),
+(33, 12, 22, 10, 14.20, 'material', 'Classic Travertine - Guest Bathroom (7 sheets w/ 12%)', 85.00, 12.00, 7.00, 'Sheet', 84.50, 591.50),
+(34, 12, 22, NULL, NULL, 'labor', 'Natural stone tile installation and sealing (85 sqft)', 85.00, 0.00, 85.00, 'Square Foot', 8.00, 680.00),
+(35, 13, 24, 4, 27.00, 'material', 'Urban Slate - Living & Dining (15 cartons w/ 10%)', 360.00, 10.00, 15.00, 'Carton', 68.95, 1034.25),
+(36, 13, 24, NULL, NULL, 'labor', 'Laminate demo and LVT installation (360 sqft)', 360.00, 0.00, 360.00, 'Square Foot', 4.00, 1440.00),
+(37, 14, 1, 1, 20.50, 'material', 'Oak Elegance - Living Room (23 boxes w/ 10% waste)', 420.00, 10.00, 23.00, 'Box', 89.99, 2069.77),
+(38, 14, 2, 7, 21.20, 'material', 'Heritage Hickory - Dining Nook (8 boxes w/ 10% waste)', 140.00, 10.00, 8.00, 'Box', 95.25, 762.00),
+(39, 14, 1, NULL, NULL, 'labor', 'Bundled two-room hardwood installation (560 sqft)', 560.00, 0.00, 560.00, 'Square Foot', 4.00, 2240.00),
+(40, 14, NULL, NULL, NULL, 'other', 'Furniture moving and floor transition molding', NULL, 0.00, 1.00, 'Piece', 275.00, 275.00),
+(41, 14, NULL, NULL, NULL, 'discount', 'Agreed multi-room labor discount', NULL, 0.00, 1.00, 'Piece', -300.00, -300.00),
+(42, 15, 25, 10, 14.20, 'material', 'Classic Travertine - Entryway (12 sheets w/ 12% waste)', 150.00, 12.00, 12.00, 'Sheet', 84.50, 1014.00),
+(43, 15, 25, NULL, NULL, 'labor', 'Tile demo and travertine setting/sealing (150 sqft)', 150.00, 0.00, 150.00, 'Square Foot', 7.25, 1087.50);
+
+-- DEMO ORDERS
+-- Covers completed, scheduled, in_progress, and cancelled installation
+-- orders.
+INSERT INTO orders (
+    id,
+    client_response_id,
+    install_date,
+    actual_install_date,
+    completion_date,
+    completion_notes,
+    status
+) VALUES
+(1, 2, '2026-03-09 08:30:00', '2026-03-09', '2026-03-10 09:30:00', 'Living room and dining nook hardwood installed cleanly and transitions flush.', 'completed'),
+(2, 3, '2026-04-04 09:00:00', '2026-04-04', '2026-04-05 08:30:00', 'Kitchen waterproof vinyl plank completed and appliances reset.', 'completed'),
+(3, 4, '2027-03-20 08:30:00', NULL, NULL, NULL, 'scheduled'),
+(4, 5, '2026-04-10 08:00:00', '2026-04-10', '2026-04-11 16:00:00', 'Main living area tear-out and hickory plank installation finished.', 'completed'),
+(5, 6, '2027-02-18 09:00:00', '2026-12-12', NULL, 'Subfloor prep complete; laying Urban Slate tiles in hallway.', 'in_progress'),
+(6, 9, '2026-05-04 08:00:00', '2026-05-04', '2026-05-06 15:30:00', 'Great Room required extra planks around angled fireplace hearth; Den bamboo finished on budget.', 'completed'),
+(7, 10, '2027-02-15 09:00:00', NULL, NULL, 'Cancelled by client prior to material dispatch due to plumbing remodel.', 'cancelled'),
+(8, 11, '2026-03-19 08:30:00', '2026-03-19', '2026-03-20 08:45:00', 'Parquet removed and Eco Bamboo Select installed across living room and hall.', 'completed'),
+(9, 12, '2026-11-26 09:00:00', '2026-11-26', DATE_SUB(NOW(), INTERVAL 15 DAY), 'Guest bathroom travertine set, grouted, and sealed.', 'completed'),
+(10, 13, '2026-12-01 08:30:00', '2026-12-01', DATE_SUB(NOW(), INTERVAL 10 DAY), 'Living/dining LVT completed; extra floor-leveling compound needed near sliding door.', 'completed'),
+(11, 14, '2026-12-08 08:30:00', '2026-12-08', DATE_SUB(NOW(), INTERVAL 4 DAY), 'Entryway travertine completed with custom brass edge trim added by client request.', 'completed');
+
+-- DEMO ORDER MATERIAL USAGE
+-- Includes NULL blanks for scheduled/cancelled orders, partial progress, and
+-- >=10% overruns.
+INSERT INTO order_material_usage (
+    order_id,
+    line_item_id,
+    actual_installed_sqft,
+    actual_material_sqft
+) VALUES
+(1, 37, 420.00, 455.00),
+(1, 38, 140.00, 158.00),
+(2, 5, 195.00, 214.00),
+(3, 9, NULL, NULL),
+(3, 10, NULL, NULL),
+(4, 12, 480.00, 512.00),
+(5, 15, 95.00, 110.00),
+(6, 22, 540.00, 680.00),
+(6, 23, 280.00, 305.00),
+(7, 27, NULL, NULL),
+(8, 31, 400.00, 440.00),
+(9, 33, 85.00, 96.00),
+(10, 35, 360.00, 453.60),
+(11, 42, 150.00, 165.00);
+
+-- DEMO BILLS
+-- Covers issued, disputed, paid, and superseded bill statuses across versions
+-- 1 and 2.
+INSERT INTO bills (
+    id,
+    order_id,
+    status,
+    total,
+    version_number,
+    issued_at,
+    due_date
+) VALUES
+(1, 1, 'paid', 5046.77, 1, '2026-03-10 10:00:00', '2026-03-17'),
+(2, 2, 'paid', 1452.50, 1, '2026-04-05 09:00:00', '2026-04-12'),
+(3, 4, 'superseded', 4851.25, 1, '2026-04-11 16:30:00', '2026-04-18'),
+(4, 4, 'paid', 4601.25, 2, '2026-04-13 10:00:00', '2026-04-20'),
+(5, 6, 'paid', 6339.37, 1, '2026-05-06 16:00:00', '2026-05-13'),
+(6, 8, 'paid', 3319.81, 1, '2026-03-20 09:00:00', '2026-03-27'),
+(7, 9, 'issued', 1271.50, 1, DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(CURDATE(), INTERVAL 8 DAY)),
+(8, 10, 'disputed', 2474.25, 1, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(CURDATE(), INTERVAL 3 DAY)),
+(9, 11, 'superseded', 2101.50, 1, DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_ADD(CURDATE(), INTERVAL 3 DAY)),
+(10, 11, 'issued', 2146.50, 2, DATE_SUB(NOW(), INTERVAL 2 DAY), DATE_ADD(CURDATE(), INTERVAL 5 DAY));
+
+-- DEMO BILL ADJUSTMENTS
+-- Covers base, approved charge, discount, and credit lines summing to each
+-- bill's total.
+INSERT INTO bill_adjustments (
+    id,
+    bill_id,
+    description,
+    adjustment_type,
+    amount,
+    client_approved,
+    created_at
+) VALUES
+(1, 1, 'Accepted quote base total (Quote #14)', 'base', 5046.77, FALSE, '2026-03-10 10:00:00'),
+(2, 2, 'Accepted quote base total (Quote #2)', 'base', 1452.50, FALSE, '2026-04-05 09:00:00'),
+(3, 3, 'Accepted quote base total (Quote #4)', 'base', 4851.25, FALSE, '2026-04-11 16:30:00'),
+(4, 4, 'Accepted quote base total (Quote #4)', 'base', 4851.25, FALSE, '2026-04-13 10:00:00'),
+(5, 4, 'Goodwill discount for delayed underlayment setup', 'discount', -250.00, FALSE, '2026-04-13 10:00:00'),
+(6, 5, 'Accepted quote base total (Quote #8)', 'base', 6339.37, FALSE, '2026-05-06 16:00:00'),
+(7, 6, 'Accepted quote base total (Quote #11)', 'base', 3319.81, FALSE, '2026-03-20 09:00:00'),
+(8, 7, 'Accepted quote base total (Quote #12)', 'base', 1271.50, FALSE, DATE_SUB(NOW(), INTERVAL 15 DAY)),
+(9, 8, 'Accepted quote base total (Quote #13)', 'base', 2474.25, FALSE, DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(10, 9, 'Accepted quote base total (Quote #15)', 'base', 2101.50, FALSE, DATE_SUB(NOW(), INTERVAL 4 DAY)),
+(11, 10, 'Accepted quote base total (Quote #15)', 'base', 2101.50, FALSE, DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(12, 10, 'Approved custom brass transition strip upgrade', 'charge', 95.00, TRUE, DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(13, 10, 'Courtesy credit for delayed trim installation window', 'credit', -50.00, FALSE, DATE_SUB(NOW(), INTERVAL 2 DAY));
+
+-- DEMO BILL RESPONSES
+-- Threaded client disputes followed by Anna's discount, explanation, charge,
+-- and credit replies.
+INSERT INTO bill_responses (
+    id,
+    bill_id,
+    actor,
+    response_type,
+    note,
+    parent_response_id,
+    created_at
+) VALUES
+(1, 3, 'client', 'dispute', 'Underlayment installation ran a half-day late; requesting a small discount on Bill #3.', NULL, '2026-04-12 09:15:00'),
+(3, 6, 'client', 'dispute', 'Checking whether haul-away for old parquet was already part of labor.', NULL, '2026-03-22 14:00:00'),
+(5, 8, 'client', 'dispute', 'Why were 17 cartons used when quote estimated 15 cartons for Living & Dining?', NULL, DATE_SUB(NOW(), INTERVAL 8 DAY)),
+(6, 9, 'client', 'dispute', 'Please add the approved $95 brass transition trim and apply the promised $50 window credit.', NULL, DATE_SUB(NOW(), INTERVAL 3 DAY));
+
+INSERT INTO bill_responses (
+    id,
+    bill_id,
+    actor,
+    response_type,
+    note,
+    parent_response_id,
+    created_at
+) VALUES
+(2, 3, 'anna', 'discount', 'Applied a $250 goodwill discount and issued revised Bill #4.', 1, '2026-04-13 10:00:00'),
+(4, 6, 'anna', 'explanation', 'Parquet haul-away is included in the $4.50/sqft labor rate; no extra charge was added.', 3, '2026-03-23 11:00:00'),
+(7, 9, 'anna', 'charge', 'Added client-approved $95 brass transition strip upgrade on revised Bill #10.', 6, DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(8, 9, 'anna', 'credit', 'Applied $50 courtesy credit for the delayed trim window on revised Bill #10.', 6, DATE_SUB(NOW(), INTERVAL 2 DAY));
+
+-- DEMO DISPUTES
+-- Covers open, responded, and resolved dispute lifecycle records.
+INSERT INTO disputes (
+    id,
+    bill_id,
+    client_response_id,
+    status,
+    created_at,
+    responded_at,
+    resolved_at
+) VALUES
+(1, 3, 1, 'resolved', '2026-04-12 09:15:00', '2026-04-13 10:00:00', '2026-04-14 15:20:00'),
+(2, 6, 3, 'resolved', '2026-03-22 14:00:00', '2026-03-23 11:00:00', '2026-04-09 11:00:00'),
+(3, 8, 5, 'open', DATE_SUB(NOW(), INTERVAL 8 DAY), NULL, NULL),
+(4, 9, 6, 'responded', DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 2 DAY), NULL);
+
+-- DEMO PAYMENTS
+-- Covers succeeded and failed card payments linked to each bill's owning
+-- client.
+INSERT INTO payments (
+    id,
+    bill_id,
+    client_id,
+    amount,
+    status,
+    payment_reference,
+    card_last_four,
+    paid_at
+) VALUES
+(1, 1, 1, 5046.77, 'succeeded', 'DEMO-SEED-20260310-0001', '4242', '2026-03-10 14:30:00'),
+(2, 2, 1, 1452.50, 'succeeded', 'DEMO-SEED-20260405-0002', '4242', '2026-04-05 15:00:00'),
+(3, 4, 2, 4601.25, 'failed', 'DEMO-SEED-20260414-0003', '1881', '2026-04-14 14:10:00'),
+(4, 4, 2, 4601.25, 'succeeded', 'DEMO-SEED-20260414-0004', '1881', '2026-04-14 15:20:00'),
+(5, 5, 4, 6339.37, 'succeeded', 'DEMO-SEED-20260509-0005', '5510', '2026-05-09 12:00:00'),
+(6, 6, 6, 3319.81, 'succeeded', 'DEMO-SEED-20260409-0006', '7734', '2026-04-09 11:00:00'),
+(7, 8, 7, 2474.25, 'failed', 'DEMO-SEED-20261206-0007', '9012', DATE_SUB(NOW(), INTERVAL 7 DAY));
 
 -- 1 - Best customers
 SELECT
@@ -757,3 +1133,854 @@ HAVING COUNT(*) >= 1
         END
     )
 ORDER BY NumberOfBills DESC, Client;
+
+
+-- Registers a new client account with a bcrypt-hashed password, contact info,
+-- and credit card number.
+INSERT INTO clients (
+   email,
+   password,
+   firstname,
+   lastname,
+   credit_card_number,
+   phone_number,
+   address,
+   signintime
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, NULL);
+
+-- Looks up a client's ID and hashed password by email during sign-in.
+SELECT id,password FROM clients WHERE email = ? LIMIT 1;
+
+-- Updates a client's signintime timestamp after successful authentication.
+UPDATE clients SET signintime = ? WHERE email = ?;
+
+-- Retrieves flooring products from the catalog joined with pricing units,
+-- floor types, and manufacturers (filtering to active items by default).
+SELECT
+   c.id,
+   c.product_name,
+   f.type_name,
+   m.name,
+   c.color,
+   p.unit_type,
+   c.unit_price,
+   c.product_width_dimension_inches,
+   c.product_length_dimension_inches,
+   c.square_footage_per_unit,
+   c.description,
+   c.is_active
+FROM catalog c
+LEFT JOIN pricing_units p ON c.pricing_unit_id = p.id
+LEFT JOIN floor_types f ON c.floor_type_id = f.id
+LEFT JOIN manufacturers m ON c.manufacturer_id = m.id
+WHERE 1 = 1 AND c.is_active = TRUE
+ORDER BY c.id;
+
+-- Lists all floor types alphabetically for catalog dropdown menus.
+SELECT id, type_name AS label FROM floor_types ORDER BY type_name;
+
+-- Lists all manufacturers alphabetically along with how many catalog products
+-- reference each manufacturer.
+SELECT m.id, m.name AS label, COUNT(c.id) AS catalog_count
+FROM manufacturers m
+LEFT JOIN catalog c ON c.manufacturer_id = m.id
+GROUP BY m.id, m.name
+ORDER BY m.name;
+
+-- Lists all pricing units alphabetically for catalog dropdown menus.
+SELECT id, unit_type AS label FROM pricing_units ORDER BY unit_type;
+
+-- Inserts a new flooring manufacturer into the manufacturers table.
+INSERT INTO manufacturers (name) VALUES (?);
+
+-- Updates an existing manufacturer's name by ID.
+UPDATE manufacturers SET name = ? WHERE id = ?;
+
+-- Checks whether a manufacturer with the given ID exists.
+SELECT id FROM manufacturers WHERE id = ?;
+
+-- Locks a manufacturer row with FOR UPDATE before checking dependencies and
+-- deleting it.
+SELECT id FROM manufacturers WHERE id = ? FOR UPDATE;
+
+-- Checks whether any catalog product still references a manufacturer before
+-- allowing deletion.
+SELECT id FROM catalog WHERE manufacturer_id = ? LIMIT 1;
+
+-- Deletes an unused manufacturer by ID.
+DELETE FROM manufacturers WHERE id = ?;
+
+-- Inserts a new flooring product into the catalog.
+INSERT INTO catalog (
+   product_name,
+   floor_type_id,
+   manufacturer_id,
+   color,
+   pricing_unit_id,
+   unit_price,
+   product_width_dimension_inches,
+   product_length_dimension_inches,
+   square_footage_per_unit,
+   description
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Updates an existing catalog product's details, dimensions, unit price, and
+-- coverage.
+UPDATE catalog
+SET product_name = ?, description = ?, color = ?, unit_price = ?,
+    product_width_dimension_inches = ?, product_length_dimension_inches = ?,
+    square_footage_per_unit = ?
+WHERE id = ?;
+
+-- Sets whether a catalog product is active or archived.
+UPDATE catalog SET is_active = ? WHERE id = ?;
+
+-- Checks whether a catalog product with the given ID exists after an update
+-- or status toggle.
+SELECT id FROM catalog WHERE id = ?;
+
+-- ==========================================================================
+-- STEP 1: FLOORING PROJECT REQUEST
+-- ==========================================================================
+
+-- Inserts a new flooring project request header for a client.
+INSERT INTO requests (client_id, budget, notes, address, installation_date) VALUES (?, ?, ?, ?, ?);
+
+-- Inserts a room specification and flooring preference for a project request.
+INSERT INTO rooms (
+   request_id,
+   room_type,
+   square_footage,
+   catalog_id,
+   material_current,
+   preference_design,
+   removal_required
+)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- Inserts an uploaded binary photo and sequential slot number for a project
+-- request.
+INSERT INTO photos (request_id, photo, photo_number) VALUES (?, ?, ?);
+
+-- Lists all client project requests for Anna's queue with derived workflow
+-- status.
+SELECT
+   r.id,
+   c.firstname AS first_name,
+   c.lastname AS last_name,
+   r.budget,
+   r.notes,
+   r.address,
+   r.installation_date,
+   CASE
+      WHEN ar.response = 'rejected' THEN 'rejected'
+      WHEN q.id IS NULL THEN 'pending'
+      WHEN cr.response IS NULL THEN 'awaiting_client'
+      WHEN cr.response = 'countered' THEN 'awaiting_anna'
+      WHEN cr.response = 'accepted' THEN 'accepted'
+      WHEN cr.response = 'declined' THEN 'declined'
+      ELSE 'pending'
+   END AS status
+FROM requests r
+JOIN clients c ON r.client_id = c.id
+LEFT JOIN (
+   SELECT request_id, MAX(id) AS response_id
+   FROM anna_request_responses
+   GROUP BY request_id
+) latest_response ON latest_response.request_id = r.id
+LEFT JOIN anna_request_responses ar ON ar.id = latest_response.response_id
+LEFT JOIN quotes q ON q.request_response_id = ar.id
+LEFT JOIN client_responses cr ON cr.quote_id = q.id
+ORDER BY r.installation_date ASC, r.id DESC;
+
+-- Lists all project requests for a specific client along with status,
+-- rejection reason, and latest quote totals.
+SELECT
+   r.id,
+   r.budget,
+   r.address,
+   DATE_FORMAT(r.installation_date, '%Y-%m-%d') AS installation_date,
+   CASE
+      WHEN ar.response = 'rejected' THEN 'rejected'
+      WHEN q.id IS NULL THEN 'pending'
+      WHEN cr.response IS NULL THEN 'awaiting_client'
+      WHEN cr.response = 'countered' THEN 'awaiting_anna'
+      WHEN cr.response = 'accepted' THEN 'accepted'
+      WHEN cr.response = 'declined' THEN 'declined'
+      ELSE 'pending'
+   END AS status,
+   rr.reason AS rejection_reason,
+   q.id AS quote_id,
+   q.version_number,
+   DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS quote_installation_date,
+   q.estimated_material_cost,
+   q.estimated_labor_cost,
+   q.total_extra_costs,
+   q.total_discounts,
+   q.final_estimated_total
+FROM requests r
+LEFT JOIN (
+   SELECT request_id, MAX(id) AS response_id
+   FROM anna_request_responses
+   GROUP BY request_id
+) latest_response ON latest_response.request_id = r.id
+LEFT JOIN anna_request_responses ar ON ar.id = latest_response.response_id
+LEFT JOIN anna_request_rejection_responses rr ON rr.request_response_id = ar.id
+LEFT JOIN quotes q ON q.request_response_id = ar.id
+LEFT JOIN client_responses cr ON cr.quote_id = q.id
+WHERE r.client_id = ?
+ORDER BY r.installation_date ASC, r.id DESC;
+
+-- Fetches core request details and client name for a request ID (optionally
+-- filtered by client_id).
+SELECT
+   r.id,
+   c.firstname AS first_name,
+   c.lastname AS last_name,
+   r.budget,
+   r.notes,
+   r.address,
+   DATE_FORMAT(r.installation_date, '%Y-%m-%d') AS installation_date
+FROM requests r
+JOIN clients c ON r.client_id = c.id
+WHERE r.id = ?
+LIMIT 1;
+
+-- Fetches all rooms and their optional catalog product details for a given
+-- request.
+SELECT
+   r.id,
+   r.room_type,
+   r.square_footage,
+   r.material_current,
+   r.preference_design,
+   r.removal_required,
+   c.id AS product_id,
+   c.product_name,
+   f.type_name,
+   m.name AS manufacturer_name,
+   c.color,
+   p.unit_type,
+   c.unit_price,
+   c.product_width_dimension_inches,
+   c.product_length_dimension_inches,
+   c.square_footage_per_unit,
+   c.description
+FROM rooms r
+LEFT JOIN catalog c ON r.catalog_id = c.id
+LEFT JOIN floor_types f ON c.floor_type_id = f.id
+LEFT JOIN manufacturers m ON c.manufacturer_id = m.id
+LEFT JOIN pricing_units p ON c.pricing_unit_id = p.id
+WHERE r.request_id = ?
+ORDER BY r.id;
+
+-- Fetches all uploaded photos for a request ordered by photo number.
+SELECT photo_number, photo FROM photos WHERE request_id = ? ORDER BY photo_number;
+
+-- Retrieves each room's selected catalog product ID, pricing unit, and
+-- coverage per unit for a request.
+SELECT
+   r.id AS room_id,
+   c.id AS product_id,
+   p.unit_type,
+   c.square_footage_per_unit
+FROM rooms r
+LEFT JOIN catalog c ON r.catalog_id = c.id
+LEFT JOIN pricing_units p ON c.pricing_unit_id = p.id
+WHERE r.request_id = ?;
+
+-- ==========================================================================
+-- STEP 2: QUOTE AND NEGOTIATION
+-- ==========================================================================
+
+-- Locks a request row with FOR UPDATE before issuing a quote or recording a
+-- rejection.
+SELECT id FROM requests WHERE id = ? FOR UPDATE;
+
+-- Checks whether a request already has a recorded rejection before rejecting
+-- it.
+SELECT ar.id
+FROM anna_request_responses ar
+JOIN anna_request_rejection_responses rr
+  ON rr.request_response_id = ar.id
+WHERE ar.request_id = ?
+  AND ar.response = 'rejected'
+LIMIT 1;
+
+-- Checks whether a quote already exists for a request so quoted requests
+-- cannot be rejected.
+SELECT q.id
+FROM quotes q
+JOIN anna_request_responses ar ON q.request_response_id = ar.id
+WHERE ar.request_id = ?
+LIMIT 1;
+
+-- Records Anna's rejected response event for a request.
+INSERT INTO anna_request_responses (request_id, date, response)
+VALUES (?, NOW(), 'rejected');
+
+-- Stores Anna's explanation for rejecting a flooring project request.
+INSERT INTO anna_request_rejection_responses (
+   request_response_id,
+   reason
+)
+VALUES (?, ?);
+
+-- Fetches Anna's latest rejection reason and timestamp for a rejected
+-- request.
+SELECT
+   rr.reason,
+   DATE_FORMAT(ar.date, '%Y-%m-%d %H:%i:%s') AS rejected_at
+FROM anna_request_responses ar
+JOIN anna_request_rejection_responses rr
+  ON rr.request_response_id = ar.id
+WHERE ar.request_id = ?
+  AND ar.response = 'rejected'
+ORDER BY ar.id DESC
+LIMIT 1;
+
+-- Fetches the chronological history of quote versions, client responses, and
+-- counterproposals for a request.
+SELECT
+   q.id,
+   q.version_number,
+   DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS quote_installation_date,
+   q.estimated_material_cost,
+   q.estimated_labor_cost,
+   q.total_extra_costs,
+   q.total_discounts,
+   q.final_estimated_total,
+   DATE_FORMAT(ar.date, '%Y-%m-%d %H:%i:%s') AS created_at,
+   cr.response AS client_response,
+   DATE_FORMAT(cr.date, '%Y-%m-%d %H:%i:%s') AS client_response_date,
+   cp.id AS counter_proposal_id,
+   cp.note AS counter_note,
+   cp.suggested_price AS counter_suggested_price
+FROM quotes q
+JOIN anna_request_responses ar ON q.request_response_id = ar.id
+LEFT JOIN client_responses cr ON cr.quote_id = q.id
+LEFT JOIN counter_proposals cp ON cp.client_response_id = cr.id
+WHERE ar.request_id = ?
+  AND ar.response = 'quoted'
+ORDER BY q.version_number, q.id;
+
+-- Fetches all itemized quote line items for a list of quote IDs.
+SELECT
+   li.id,
+   li.quote_id,
+   li.room_id,
+   li.catalog_id,
+   li.catalog_square_footage_per_unit,
+   li.category,
+   li.description,
+   li.base_sqft,
+   li.waste_pct,
+   li.quantity,
+   li.unit,
+   li.unit_price,
+   li.line_total
+FROM line_items li
+WHERE li.quote_id IN (?)
+ORDER BY li.id;
+
+-- Retrieves all distinct non-null pricing unit labels for quote line-item
+-- validation.
+SELECT unit_type FROM pricing_units WHERE unit_type IS NOT NULL ORDER BY unit_type;
+
+-- Checks whether a request has already been rejected before allowing a quote.
+SELECT id
+FROM anna_request_responses
+WHERE request_id = ?
+  AND response = 'rejected'
+LIMIT 1;
+
+-- Fetches the latest quote version and its client response or counterproposal
+-- for a request.
+SELECT
+   q.id,
+   q.version_number,
+   cr.response AS client_response,
+   cp.id AS counter_proposal_id
+FROM quotes q
+JOIN anna_request_responses ar ON q.request_response_id = ar.id
+LEFT JOIN client_responses cr ON cr.quote_id = q.id
+LEFT JOIN counter_proposals cp ON cp.client_response_id = cr.id
+WHERE ar.request_id = ?
+ORDER BY q.version_number DESC, q.id DESC
+LIMIT 1;
+
+-- Checks whether Anna has already responded to a specific client
+-- counterproposal.
+SELECT id
+FROM anna_request_responses
+WHERE counter_proposal_id = ?
+LIMIT 1;
+
+-- Checks whether any prior Anna response exists for a request before issuing
+-- an initial quote.
+SELECT id
+FROM anna_request_responses
+WHERE request_id = ?
+LIMIT 1;
+
+-- Fetches all room IDs and linked catalog coverage values for a request to
+-- validate quote line items.
+SELECT r.id, r.catalog_id, c.square_footage_per_unit
+FROM rooms r
+LEFT JOIN catalog c ON c.id = r.catalog_id
+WHERE r.request_id = ?;
+
+-- Records Anna's quoted response event for a request and links any
+-- counterproposal being answered.
+INSERT INTO anna_request_responses (
+   request_id,
+   date,
+   response,
+   counter_proposal_id
+)
+VALUES (?, NOW(), 'quoted', ?);
+
+-- Inserts a new versioned quote header with subtotal and final estimated
+-- totals.
+INSERT INTO quotes (
+   request_response_id,
+   installation_date,
+   estimated_material_cost,
+   estimated_labor_cost,
+   total_extra_costs,
+   total_discounts,
+   final_estimated_total,
+   version_number
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Inserts an itemized quote line item (material, labor, other, or discount)
+-- for a quote.
+INSERT INTO line_items (
+   quote_id,
+   room_id,
+   catalog_id,
+   catalog_square_footage_per_unit,
+   category,
+   description,
+   base_sqft,
+   waste_pct,
+   quantity,
+   unit,
+   unit_price,
+   line_total
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Locks a request row with FOR UPDATE and verifies that it belongs to the
+-- responding client.
+SELECT id
+FROM requests
+WHERE id = ?
+  AND client_id = ?
+FOR UPDATE;
+
+-- Fetches the latest quoted quote ID and installation date for a request to
+-- prevent responding to stale quotes.
+SELECT
+   q.id,
+   DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS installation_date
+FROM quotes q
+JOIN anna_request_responses ar ON q.request_response_id = ar.id
+WHERE ar.request_id = ?
+  AND ar.response = 'quoted'
+ORDER BY q.version_number DESC, q.id DESC
+LIMIT 1;
+
+-- Checks whether a client has already responded to a given quote.
+SELECT id FROM client_responses WHERE quote_id = ? LIMIT 1;
+
+-- Records a client's accepted, countered, or declined response to a quote.
+INSERT INTO client_responses (quote_id, response, date)
+VALUES (?, ?, NOW());
+
+-- Stores a client's counterproposal note and optional suggested price.
+INSERT INTO counter_proposals (
+   client_response_id,
+   note,
+   suggested_price,
+   date
+)
+VALUES (?, ?, ?, NOW());
+
+-- ==========================================================================
+-- STEP 3: FLOORING ORDER AND INSTALLATION
+-- ==========================================================================
+
+-- Creates a scheduled installation order when a client accepts a quote.
+INSERT INTO orders (client_response_id, install_date) VALUES (?, ?);
+
+-- Pre-populates blank order_material_usage rows for each material line item
+-- when an order is created.
+INSERT INTO order_material_usage (
+   order_id,
+   line_item_id,
+   actual_installed_sqft,
+   actual_material_sqft
+)
+SELECT ?, id, NULL, NULL
+FROM line_items
+WHERE quote_id = ? AND category = 'material';
+
+-- Retrieves accepted installation orders with client, address, completion
+-- notes, and quote totals (optionally filtered by client_id).
+SELECT
+   o.id AS order_id,
+   o.status,
+   DATE_FORMAT(o.install_date, '%Y-%m-%d') AS install_date,
+   DATE_FORMAT(o.actual_install_date, '%Y-%m-%d') AS actual_install_date,
+   DATE_FORMAT(o.completion_date, '%Y-%m-%d') AS completion_date,
+   o.completion_notes,
+   r.id AS request_id,
+   r.address,
+   c.firstname AS first_name,
+   c.lastname AS last_name,
+   q.id AS quote_id,
+   q.version_number,
+   q.installation_date,
+   q.estimated_material_cost,
+   q.estimated_labor_cost,
+   q.total_extra_costs,
+   q.total_discounts,
+   q.final_estimated_total
+FROM orders o
+JOIN client_responses cr ON cr.id = o.client_response_id
+JOIN quotes q ON q.id = cr.quote_id
+JOIN anna_request_responses ar ON ar.id = q.request_response_id
+JOIN requests r ON r.id = ar.request_id
+JOIN clients c ON c.id = r.client_id
+WHERE cr.response = 'accepted'
+ORDER BY o.id DESC;
+
+-- Fetches actual installed and material square-footage usage records for a
+-- list of order IDs.
+SELECT order_id, line_item_id, actual_installed_sqft, actual_material_sqft
+FROM order_material_usage
+WHERE order_id IN (?)
+ORDER BY line_item_id;
+
+-- Locks an order row with FOR UPDATE and retrieves its current status and
+-- accepted quote ID before updating order status.
+SELECT o.status, q.id AS quote_id
+FROM orders o
+JOIN client_responses cr ON cr.id = o.client_response_id
+JOIN quotes q ON q.id = cr.quote_id
+WHERE o.id = ?
+FOR UPDATE;
+
+-- Lists all material line item IDs belonging to an order's accepted quote.
+SELECT id FROM line_items WHERE quote_id = ? AND category = 'material' ORDER BY id;
+
+-- Updates an order's actual installation date, completion date, and
+-- completion notes.
+UPDATE orders
+SET actual_install_date = ?,
+    completion_date = ?,
+    completion_notes = ?
+WHERE id = ?;
+
+-- Inserts or updates actual installed and material square footage for a
+-- specific order and material line item.
+INSERT INTO order_material_usage (
+   order_id,
+   line_item_id,
+   actual_installed_sqft,
+   actual_material_sqft
+)
+VALUES (?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE
+   actual_installed_sqft = VALUES(actual_installed_sqft),
+   actual_material_sqft = VALUES(actual_material_sqft);
+
+-- Checks how many material line items on an order are still missing recorded
+-- actual usage before completing the order.
+SELECT COUNT(*) AS material_count,
+       SUM(
+          omu.actual_installed_sqft IS NULL
+          OR omu.actual_material_sqft IS NULL
+       ) AS missing_count
+FROM line_items li
+LEFT JOIN order_material_usage omu
+   ON omu.order_id = ? AND omu.line_item_id = li.id
+WHERE li.quote_id = ? AND li.category = 'material';
+
+-- Updates an order's workflow status (scheduled, in_progress, completed, or
+-- cancelled).
+UPDATE orders SET status = ? WHERE id = ?;
+
+-- ==========================================================================
+-- STEP 4: BILLING AND PAYMENT
+-- ==========================================================================
+
+-- Locks an accepted order with FOR UPDATE and retrieves its status and
+-- accepted quote total before issuing a bill.
+SELECT
+   o.id,
+   o.status,
+   q.id AS quote_id,
+   q.version_number,
+   q.final_estimated_total
+FROM orders o
+JOIN client_responses cr ON cr.id = o.client_response_id
+JOIN quotes q ON q.id = cr.quote_id
+WHERE o.id = ?
+  AND cr.response = 'accepted'
+FOR UPDATE;
+
+-- Checks whether an order already has an existing bill to prevent duplicate
+-- initial billing.
+SELECT id FROM bills WHERE order_id = ? LIMIT 1;
+
+-- Creates an initial version 1 issued bill for a completed order.
+INSERT INTO bills (
+   order_id,
+   status,
+   total,
+   version_number,
+   issued_at,
+   due_date
+)
+VALUES (?, 'issued', ?, 1, NOW(), CURDATE());
+
+-- Records the accepted quote amount as the base line in bill_adjustments for
+-- a newly issued bill.
+INSERT INTO bill_adjustments (
+   bill_id,
+   description,
+   adjustment_type,
+   amount,
+   client_approved
+)
+VALUES (?, ?, 'base', ?, TRUE);
+
+-- Inserts an adjustment (charge, discount, or credit) into bill_adjustments
+-- for a new or revised bill.
+INSERT INTO bill_adjustments (
+   bill_id,
+   description,
+   adjustment_type,
+   amount,
+   client_approved
+)
+VALUES (?, ?, ?, ?, ?);
+
+-- Retrieves bills with overdue and saved-card indicators for accepted orders
+-- (optionally filtered by client_id).
+SELECT
+   b.id,
+   b.order_id,
+   b.status,
+   b.total,
+   b.version_number,
+   DATE_FORMAT(b.issued_at, '%Y-%m-%d %H:%i:%s') AS issued_at,
+   DATE_FORMAT(b.due_date, '%Y-%m-%d') AS due_date,
+   CASE
+      WHEN b.status IN ('issued', 'disputed')
+       AND DATE_ADD(b.issued_at, INTERVAL 7 DAY) <= NOW()
+      THEN 1
+      ELSE 0
+   END AS is_overdue,
+   r.address,
+   c.id AS client_id,
+   c.firstname AS first_name,
+   c.lastname AS last_name,
+   CASE
+      WHEN c.credit_card_number IS NULL OR c.credit_card_number = ''
+      THEN 0
+      ELSE 1
+   END AS has_saved_card
+FROM bills b
+JOIN orders o ON o.id = b.order_id
+JOIN client_responses cr ON cr.id = o.client_response_id
+JOIN quotes q ON q.id = cr.quote_id
+JOIN anna_request_responses ar ON ar.id = q.request_response_id
+JOIN requests r ON r.id = ar.request_id
+JOIN clients c ON c.id = r.client_id
+WHERE cr.response = 'accepted'
+ORDER BY b.order_id DESC, b.version_number DESC;
+
+-- Fetches base, charge, discount, and credit adjustments for a list of bill
+-- IDs.
+SELECT
+   id,
+   bill_id,
+   description,
+   adjustment_type,
+   amount,
+   client_approved,
+   DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+FROM bill_adjustments
+WHERE bill_id IN (?)
+ORDER BY id;
+
+-- Fetches threaded client dispute and Anna response messages for a list of
+-- bill IDs.
+SELECT
+   id,
+   bill_id,
+   actor,
+   response_type,
+   note,
+   parent_response_id,
+   DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+FROM bill_responses
+WHERE bill_id IN (?)
+ORDER BY id;
+
+-- Fetches payment receipts and card last-four digits for a list of bill IDs.
+SELECT
+   id,
+   bill_id,
+   amount,
+   status,
+   payment_reference,
+   card_last_four,
+   DATE_FORMAT(paid_at, '%Y-%m-%d %H:%i:%s') AS paid_at
+FROM payments
+WHERE bill_id IN (?)
+ORDER BY id;
+
+-- Locks a bill with FOR UPDATE while verifying that the bill belongs to the
+-- requesting client.
+SELECT b.id, b.status
+FROM bills b
+JOIN orders o ON o.id = b.order_id
+JOIN client_responses cr ON cr.id = o.client_response_id
+JOIN quotes q ON q.id = cr.quote_id
+JOIN anna_request_responses ar ON ar.id = q.request_response_id
+JOIN requests r ON r.id = ar.request_id
+WHERE b.id = ?
+  AND r.client_id = ?
+  AND cr.response = 'accepted'
+FOR UPDATE;
+
+-- Logs a client's dispute message in bill_responses.
+INSERT INTO bill_responses (bill_id, actor, response_type, note) VALUES (?, 'client', 'dispute', ?);
+
+-- Opens a new dispute record linked to the client's bill response.
+INSERT INTO disputes (bill_id, client_response_id, status) VALUES (?, ?, 'open');
+
+-- Marks a bill's status as disputed.
+UPDATE bills SET status = 'disputed' WHERE id = ?;
+
+-- Locks a bill row with FOR UPDATE to retrieve its order ID, status, and
+-- total before responding.
+SELECT id, order_id, status, total FROM bills WHERE id = ? FOR UPDATE;
+
+-- Locks the most recent open dispute for a bill so Anna's reply can link to
+-- the client's response.
+SELECT id, client_response_id
+FROM disputes
+WHERE bill_id = ?
+  AND status = 'open'
+ORDER BY id DESC
+LIMIT 1
+FOR UPDATE;
+
+-- Logs Anna's explanation, charge, discount, or credit response in
+-- bill_responses.
+INSERT INTO bill_responses (
+   bill_id,
+   actor,
+   response_type,
+   note,
+   parent_response_id
+)
+VALUES (?, 'anna', ?, ?, ?);
+
+-- Marks an open dispute as responded and timestamps when Anna replied.
+UPDATE disputes
+SET status = 'responded',
+    responded_at = NOW()
+WHERE id = ?;
+
+-- Returns a disputed bill's status to issued after an explanation-only
+-- response.
+UPDATE bills SET status = 'issued' WHERE id = ?;
+
+-- Finds the highest existing bill version number for an order before creating
+-- a revised bill.
+SELECT MAX(version_number) AS latest_version FROM bills WHERE order_id = ?;
+
+-- Creates a new versioned bill with the adjusted total and status set to
+-- issued.
+INSERT INTO bills (
+   order_id,
+   status,
+   total,
+   version_number,
+   issued_at,
+   due_date
+)
+VALUES (?, 'issued', ?, ?, NOW(), CURDATE());
+
+-- Copies all prior adjustment lines from the previous bill version onto the
+-- newly created revised bill.
+INSERT INTO bill_adjustments (
+   bill_id,
+   description,
+   adjustment_type,
+   amount,
+   client_approved
+)
+SELECT
+   ?,
+   description,
+   adjustment_type,
+   amount,
+   client_approved
+FROM bill_adjustments
+WHERE bill_id = ?;
+
+-- Marks the previous bill version as superseded when a revised bill is
+-- issued.
+UPDATE bills SET status = 'superseded' WHERE id = ?;
+
+-- Locks a bill with FOR UPDATE and fetches its total, status, and the owning
+-- client's saved credit card number.
+SELECT
+   b.id,
+   b.total,
+   b.status,
+   c.credit_card_number
+FROM bills b
+JOIN orders o ON o.id = b.order_id
+JOIN client_responses cr ON cr.id = o.client_response_id
+JOIN quotes q ON q.id = cr.quote_id
+JOIN anna_request_responses ar ON ar.id = q.request_response_id
+JOIN requests r ON r.id = ar.request_id
+JOIN clients c ON c.id = r.client_id
+WHERE b.id = ?
+  AND c.id = ?
+  AND cr.response = 'accepted'
+FOR UPDATE;
+
+-- Records a succeeded payment receipt with a generated payment reference and
+-- last four card digits.
+INSERT INTO payments (
+   bill_id,
+   client_id,
+   amount,
+   status,
+   payment_reference,
+   card_last_four,
+   paid_at
+)
+VALUES (?, ?, ?, 'succeeded', ?, ?, NOW());
+
+-- Marks a bill's status as paid.
+UPDATE bills SET status = 'paid' WHERE id = ?;
+
+-- Resolves any open or responded disputes on a bill once payment succeeds.
+UPDATE disputes
+SET status = 'resolved',
+    resolved_at = NOW()
+WHERE bill_id = ?
+  AND status IN ('open', 'responded');
