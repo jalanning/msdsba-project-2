@@ -366,6 +366,10 @@ function AnnaRequestDetailPage() {
       const roomProduct = item.room_id === null
         ? null
         : rooms.find(room => room.id === item.room_id)?.product
+      if (item.category === 'material' && !roomProduct) {
+        setMessage('Material line items must be assigned to a room with a catalog product.')
+        return
+      }
       const productUnit = roomProduct?.unit_type === 'Square Foot' ? 'sq ft' : roomProduct?.unit_type
       const isCatalogMaterial = item.category === 'material' && roomProduct !== null && roomProduct !== undefined
       const expectedQuantity = item.base_sqft === null
@@ -622,6 +626,7 @@ function AnnaRequestDetailPage() {
                   is available for those rooms; complete their catalog data before quoting.
                 </p>
               )}
+              <p>Material line items must be assigned to a room with a catalog product.</p>
               {lineItems.map((item) => {
                 const roomProduct = rooms.find(room => room.id === item.room_id)?.product
                 const productUnit = roomProduct?.unit_type === 'Square Foot' ? 'sq ft' : roomProduct?.unit_type
@@ -647,6 +652,7 @@ function AnnaRequestDetailPage() {
                     Room/area
                     <select
                       value={item.room_id ?? ''}
+                      required={item.category === 'material'}
                       onChange={(event) => updateLineItem(
                         item.id,
                         'room_id',

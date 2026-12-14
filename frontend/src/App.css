@@ -475,8 +475,13 @@ h1 span {
 }
 
 .request-status-pending,
-.request-status-awaiting_client {
+.request-status-awaiting_client,
+.request-status-scheduled {
   color: #795a3a;
+}
+
+.request-status-in_progress {
+  color: #394737;
 }
 
 .request-status-overdue {

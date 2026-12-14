@@ -14,7 +14,7 @@ const dbService = require('./dbService');
 const {decodePhotoDataUrl, MAX_REQUEST_PHOTOS} = require('./photoUtils');
 const MAX_QUOTE_AMOUNT = 99999999.99;
 const MAX_BILL_AMOUNT = 99999999.99;
-const ORDER_STATUSES = new Set(['scheduled', 'completed', 'cancelled']);
+const ORDER_STATUSES = new Set(['scheduled', 'in_progress', 'completed', 'cancelled']);
 
 
 app.use(cors());
@@ -589,19 +589,76 @@ app.patch('/api/orders/:orderId/status', requireAuth, requireAdmin, (request, re
         return response.status(400).json({error: 'Invalid order ID'});
     }
 
-    const status = request.body && request.body.status;
+    const body = request.body || {};
+    const status = body.status;
     if (typeof status !== 'string' || !ORDER_STATUSES.has(status)) {
-        return response.status(400).json({error: 'Order status must be scheduled, completed, or cancelled'});
+        return response.status(400).json({error: 'Order status must be scheduled, in_progress, completed, or cancelled'});
+    }
+
+    let installationDetails = null;
+    const hasInstallationDetails = [
+        'actual_install_date',
+        'completion_date',
+        'completion_notes',
+        'material_usage',
+    ].some(key => Object.prototype.hasOwnProperty.call(body, key));
+    if (hasInstallationDetails) {
+        const isOptionalDate = value => value === null || isValidDate(value);
+        if (
+            !isOptionalDate(body.actual_install_date)
+            || !isOptionalDate(body.completion_date)
+            || typeof body.completion_notes !== 'string'
+            || body.completion_notes.length > 2000
+            || !Array.isArray(body.material_usage)
+        ) {
+            return response.status(400).json({error: 'Installation dates, notes, or material quantities are invalid'});
+        }
+
+        const materialLineItemIds = new Set();
+        for (const item of body.material_usage) {
+            if (
+                !item
+                || !Number.isSafeInteger(item.line_item_id)
+                || item.line_item_id < 1
+                || materialLineItemIds.has(item.line_item_id)
+                || typeof item.actual_installed_sqft !== 'number'
+                || !Number.isFinite(item.actual_installed_sqft)
+                || item.actual_installed_sqft < 0
+                || item.actual_installed_sqft > MAX_QUOTE_AMOUNT
+                || Number(item.actual_installed_sqft.toFixed(2)) !== item.actual_installed_sqft
+                || typeof item.actual_material_sqft !== 'number'
+                || !Number.isFinite(item.actual_material_sqft)
+                || item.actual_material_sqft < 0
+                || item.actual_material_sqft > MAX_QUOTE_AMOUNT
+                || Number(item.actual_material_sqft.toFixed(2)) !== item.actual_material_sqft
+            ) {
+                return response.status(400).json({error: 'Enter valid installed and consumed square footage for each material'});
+            }
+            materialLineItemIds.add(item.line_item_id);
+        }
+
+        installationDetails = {
+            actual_install_date: body.actual_install_date,
+            completion_date: body.completion_date,
+            completion_notes: body.completion_notes.trim() || null,
+            material_usage: body.material_usage,
+        };
     }
 
     const db = dbService.getDbServiceInstance();
-    db.updateOrderStatus(orderId, status)
+    db.updateOrderStatus(orderId, status, installationDetails)
         .then(data => {
             if (!data) {
                 return response.status(404).json({error: 'Order not found'});
             }
             if (data.conflict === 'invalid_transition') {
                 return response.status(409).json({error: `Order cannot move from ${data.current_status} to ${status}`});
+            }
+            if (data.conflict === 'invalid_material_usage') {
+                return response.status(400).json({error: 'Installed and consumed square footage must be supplied for every quoted material'});
+            }
+            if (data.conflict === 'missing_material_usage') {
+                return response.status(409).json({error: 'Record actual quantities for every material before completing this order'});
             }
             response.json({data});
         })
@@ -893,6 +950,9 @@ app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, async (req
         }
         let expectedQuantity = item.quantity;
         const roomProduct = item.room_id === null ? null : productsByRoomId.get(item.room_id);
+        if (item.category === 'material' && (!roomProduct || roomProduct.product_id === null)) {
+            return response.status(400).json({error: 'Material line items must be assigned to a room with a catalog product'});
+        }
         if (item.category === 'material' && roomProduct && roomProduct.product_id !== null) {
             if (item.base_sqft === null) {
                 return response.status(400).json({error: 'Catalog material lines must include base square footage'});
@@ -966,6 +1026,9 @@ app.post('/api/requests/:requestId/quote', requireAuth, requireAdmin, async (req
             }
             if (data.conflict === 'invalid_line_item_room') {
                 return response.status(400).json({error: 'A line item references a room outside this request'});
+            }
+            if (data.conflict === 'invalid_line_item_catalog') {
+                return response.status(400).json({error: 'Material line items must be assigned to a room with a catalog product'});
             }
             if (data.conflict === 'counter_already_answered' || data.conflict === 'invalid_quote_state') {
                 return response.status(409).json({error: 'The request is not ready for a quote'});

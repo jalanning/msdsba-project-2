@@ -1,7 +1,13 @@
 import { redirect } from 'react-router'
 import type { QuoteLineItem } from '../shared/quotePricing'
 
-export type OrderStatus = 'scheduled' | 'completed' | 'cancelled'
+export type OrderStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
+
+export type OrderMaterialUsage = {
+  line_item_id: number
+  actual_installed_sqft: number | string | null
+  actual_material_sqft: number | string | null
+}
 
 export type OrderQuote = {
   id: number
@@ -19,11 +25,14 @@ export type Order = {
   id: number
   status: OrderStatus
   install_date: string | null
+  actual_install_date: string | null
   completion_date: string | null
+  completion_notes: string | null
   request_id: number
   address: string
   first_name: string
   last_name: string
+  material_usage: OrderMaterialUsage[]
   quote: OrderQuote
 }
 

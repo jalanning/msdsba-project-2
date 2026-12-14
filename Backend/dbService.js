@@ -6,7 +6,8 @@ const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const {getPhotoMimeType} = require('./photoUtils');
 const ORDER_STATUS_TRANSITIONS = {
-   scheduled: ['completed', 'cancelled'],
+   scheduled: ['in_progress', 'completed', 'cancelled'],
+   in_progress: ['completed', 'cancelled'],
    completed: [],
    cancelled: []
 };
@@ -110,20 +111,22 @@ class DbService{
       const rows = await new Promise((resolve, reject) => {
          const query = `
             SELECT
-               id,
-               quote_id,
-               room_id,
-               category,
-               description,
-               base_sqft,
-               waste_pct,
-               quantity,
-               unit,
-               unit_price,
-               line_total
-            FROM line_items
-            WHERE quote_id IN (${placeholders})
-            ORDER BY id;
+               li.id,
+               li.quote_id,
+               li.room_id,
+               li.catalog_id,
+               li.catalog_square_footage_per_unit,
+               li.category,
+               li.description,
+               li.base_sqft,
+               li.waste_pct,
+               li.quantity,
+               li.unit,
+               li.unit_price,
+               li.line_total
+            FROM line_items li
+            WHERE li.quote_id IN (${placeholders})
+            ORDER BY li.id;
          `;
          connection.query(query, quoteIds, (err, results) => {
             if(err) reject(new Error(err.message));
@@ -139,6 +142,8 @@ class DbService{
          lineItemsByQuoteId.get(quoteId).push({
             id: row.id,
             room_id: row.room_id === null ? null : Number(row.room_id),
+            catalog_id: row.catalog_id === null ? null : Number(row.catalog_id),
+            catalog_square_footage_per_unit: row.catalog_square_footage_per_unit,
             category: row.category,
             description: row.description,
             base_sqft: row.base_sqft,
@@ -152,6 +157,35 @@ class DbService{
       return lineItemsByQuoteId;
    }
 
+   async getMaterialUsageForOrderIds(orderIds){
+      if (orderIds.length === 0) {
+         return new Map();
+      }
+      const placeholders = orderIds.map(() => '?').join(', ');
+      const rows = await queryPool(
+         `
+            SELECT order_id, line_item_id, actual_installed_sqft, actual_material_sqft
+            FROM order_material_usage
+            WHERE order_id IN (${placeholders})
+            ORDER BY line_item_id;
+         `,
+         orderIds
+      );
+      const materialUsageByOrderId = new Map();
+      for (const row of rows) {
+         const orderId = Number(row.order_id);
+         if (!materialUsageByOrderId.has(orderId)) {
+            materialUsageByOrderId.set(orderId, []);
+         }
+         materialUsageByOrderId.get(orderId).push({
+            line_item_id: Number(row.line_item_id),
+            actual_installed_sqft: row.actual_installed_sqft,
+            actual_material_sqft: row.actual_material_sqft
+         });
+      }
+      return materialUsageByOrderId;
+   }
+
    async getOrders(clientId = null){
       const ownerCondition = clientId === null ? '' : ' AND r.client_id = ?';
       const values = clientId === null ? [] : [clientId];
@@ -161,7 +195,9 @@ class DbService{
                o.id AS order_id,
                o.status,
                DATE_FORMAT(o.install_date, '%Y-%m-%d') AS install_date,
+               DATE_FORMAT(o.actual_install_date, '%Y-%m-%d') AS actual_install_date,
                DATE_FORMAT(o.completion_date, '%Y-%m-%d') AS completion_date,
+               o.completion_notes,
                r.id AS request_id,
                r.address,
                c.firstname AS first_name,
@@ -189,16 +225,22 @@ class DbService{
          });
       });
 
-      const lineItemsByQuoteId = await this.getLineItemsForQuoteIds(rows.map(row => Number(row.quote_id)));
+      const [lineItemsByQuoteId, materialUsageByOrderId] = await Promise.all([
+         this.getLineItemsForQuoteIds(rows.map(row => Number(row.quote_id))),
+         this.getMaterialUsageForOrderIds(rows.map(row => Number(row.order_id)))
+      ]);
       return rows.map(row => ({
          id: row.order_id,
          status: row.status,
          install_date: row.install_date,
+         actual_install_date: row.actual_install_date,
          completion_date: row.completion_date,
+         completion_notes: row.completion_notes,
          request_id: row.request_id,
          address: row.address,
          first_name: row.first_name,
          last_name: row.last_name,
+         material_usage: materialUsageByOrderId.get(Number(row.order_id)) || [],
          quote: {
             id: row.quote_id,
             version_number: row.version_number,
@@ -696,87 +738,111 @@ class DbService{
       });
    }
 
-   async updateOrderStatus(orderId, nextStatus){
-      const dbConnection = await new Promise((resolve, reject) => {
-         connection.getConnection((err, acquiredConnection) => {
-            if(err) reject(new Error(err.message));
-            else resolve(acquiredConnection);
-         });
-      });
-      const query = (sql, values = []) => new Promise((resolve, reject) => {
-         dbConnection.query(sql, values, (err, results) => {
-            if(err) reject(new Error(err.message));
-            else resolve(results);
-         });
-      });
-
-      let transactionStarted = false;
-      const rollback = async () => {
-         await new Promise((resolve, reject) => {
-            dbConnection.rollback(err => {
-               if(err) reject(new Error(err.message));
-               else resolve();
-            });
-         });
-         transactionStarted = false;
-      };
-
-      try {
-         await new Promise((resolve, reject) => {
-            dbConnection.beginTransaction(err => {
-               if(err) reject(new Error(err.message));
-               else resolve();
-            });
-         });
-         transactionStarted = true;
-
-         const orderRows = await query("SELECT id, status FROM orders WHERE id = ? FOR UPDATE;", [orderId]);
+   async updateOrderStatus(orderId, nextStatus, installationDetails = null){
+      return withTransaction(async query => {
+         const orderRows = await query(
+            `
+               SELECT o.status, q.id AS quote_id
+               FROM orders o
+               JOIN client_responses cr ON cr.id = o.client_response_id
+               JOIN quotes q ON q.id = cr.quote_id
+               WHERE o.id = ?
+               FOR UPDATE;
+            `,
+            [orderId]
+         );
          if (orderRows.length === 0) {
-            await rollback();
             return null;
          }
 
          const currentStatus = orderRows[0].status;
-         if (currentStatus === nextStatus) {
-            await rollback();
-            return {id: orderId, status: currentStatus, unchanged: true};
-         }
          const allowedTransitions = Object.prototype.hasOwnProperty.call(ORDER_STATUS_TRANSITIONS, currentStatus)
             ? ORDER_STATUS_TRANSITIONS[currentStatus]
             : [];
-         if (!allowedTransitions.includes(nextStatus)) {
-            await rollback();
+         if (currentStatus !== nextStatus && !allowedTransitions.includes(nextStatus)) {
             return {conflict: 'invalid_transition', current_status: currentStatus};
          }
 
-         await query(
-            `
-               UPDATE orders
-               SET status = ?,
-                   completion_date = CASE
-                      WHEN ? = 'completed' THEN NOW()
-                      ELSE NULL
-                   END
-               WHERE id = ?;
-            `,
-            [nextStatus, nextStatus, orderId]
+         const materialRows = await query(
+            "SELECT id FROM line_items WHERE quote_id = ? AND category = 'material' ORDER BY id;",
+            [orderRows[0].quote_id]
          );
-         await new Promise((resolve, reject) => {
-            dbConnection.commit(err => {
-               if(err) reject(new Error(err.message));
-               else resolve();
-            });
-         });
-         transactionStarted = false;
-         return {id: orderId, status: nextStatus};
-      } catch (error) {
-         if (transactionStarted) {
-            await rollback();
+         const materialLineItemIds = materialRows.map(row => Number(row.id));
+
+         if (installationDetails) {
+            const suppliedIds = installationDetails.material_usage
+               .map(item => item.line_item_id)
+               .sort((left, right) => left - right);
+            const expectedIds = [...materialLineItemIds].sort((left, right) => left - right);
+            if (
+               suppliedIds.length !== expectedIds.length
+               || suppliedIds.some((id, index) => id !== expectedIds[index])
+            ) {
+               return {conflict: 'invalid_material_usage'};
+            }
+
+            await query(
+               `
+                  UPDATE orders
+                  SET actual_install_date = ?,
+                      completion_date = ?,
+                      completion_notes = ?
+                  WHERE id = ?;
+               `,
+               [
+                  installationDetails.actual_install_date,
+                  installationDetails.completion_date,
+                  installationDetails.completion_notes,
+                  orderId
+               ]
+            );
+            for (const item of installationDetails.material_usage) {
+               await query(
+                  `
+                     INSERT INTO order_material_usage (
+                        order_id,
+                        line_item_id,
+                        actual_installed_sqft,
+                        actual_material_sqft
+                     )
+                     VALUES (?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE
+                        actual_installed_sqft = VALUES(actual_installed_sqft),
+                        actual_material_sqft = VALUES(actual_material_sqft);
+                  `,
+                  [
+                     orderId,
+                     item.line_item_id,
+                     item.actual_installed_sqft,
+                     item.actual_material_sqft
+                  ]
+               );
+            }
          }
-         throw error;
-      } finally {
-         dbConnection.release();
-      }
+
+         if (nextStatus === 'completed') {
+            const usageRows = await query(
+               `
+                  SELECT COUNT(*) AS material_count,
+                         SUM(
+                            omu.actual_installed_sqft IS NULL
+                            OR omu.actual_material_sqft IS NULL
+                         ) AS missing_count
+                  FROM line_items li
+                  LEFT JOIN order_material_usage omu
+                     ON omu.order_id = ? AND omu.line_item_id = li.id
+                  WHERE li.quote_id = ? AND li.category = 'material';
+               `,
+               [orderId, orderRows[0].quote_id]
+            );
+            if (Number(usageRows[0].material_count) > 0 && Number(usageRows[0].missing_count) > 0) {
+               return {conflict: 'missing_material_usage'};
+            }
+         }
+
+         await query("UPDATE orders SET status = ? WHERE id = ?;", [nextStatus, orderId]);
+         return {id: orderId, status: nextStatus};
+      });
    }
 
   async hashPassword(plainTextPassword) {
@@ -1467,13 +1533,38 @@ class DbService{
          }
 
          const roomRows = await query(
-            "SELECT id FROM rooms WHERE request_id = ?;",
+            `
+               SELECT r.id, r.catalog_id, c.square_footage_per_unit
+               FROM rooms r
+               LEFT JOIN catalog c ON c.id = r.catalog_id
+               WHERE r.request_id = ?;
+            `,
             [requestId]
          );
          const requestRoomIds = new Set(roomRows.map(row => Number(row.id)));
+         const catalogIdByRoomId = new Map(
+            roomRows.map(row => [Number(row.id), row.catalog_id === null ? null : Number(row.catalog_id)])
+         );
+         const coverageByRoomId = new Map(
+            roomRows.map(row => [
+               Number(row.id),
+               row.square_footage_per_unit === null ? null : Number(row.square_footage_per_unit)
+            ])
+         );
          if (lineItems.some(item => item.room_id !== null && !requestRoomIds.has(item.room_id))) {
             await rollback();
             return {conflict: 'invalid_line_item_room'};
+         }
+         if (lineItems.some(item =>
+            item.category === 'material'
+            && (
+               item.room_id === null
+               || catalogIdByRoomId.get(item.room_id) == null
+               || coverageByRoomId.get(item.room_id) == null
+            )
+         )) {
+            await rollback();
+            return {conflict: 'invalid_line_item_catalog'};
          }
 
          const responseResult = await query(
@@ -1516,11 +1607,19 @@ class DbService{
          );
          const insertedLineItems = [];
          for (const item of lineItems) {
+            const catalogId = item.category === 'material' && item.room_id !== null
+               ? catalogIdByRoomId.get(item.room_id) ?? null
+               : null;
+            const catalogSquareFootagePerUnit = item.category === 'material' && item.room_id !== null
+               ? coverageByRoomId.get(item.room_id) ?? null
+               : null;
             const lineItemResult = await query(
                `
                   INSERT INTO line_items (
                      quote_id,
                      room_id,
+                     catalog_id,
+                     catalog_square_footage_per_unit,
                      category,
                      description,
                      base_sqft,
@@ -1530,11 +1629,13 @@ class DbService{
                      unit_price,
                      line_total
                   )
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                `,
                [
                   quoteResult.insertId,
                   item.room_id,
+                  catalogId,
+                  catalogSquareFootagePerUnit,
                   item.category,
                   item.description,
                   item.base_sqft,
@@ -1545,7 +1646,12 @@ class DbService{
                   item.line_total
                ]
             );
-            insertedLineItems.push({id: lineItemResult.insertId, ...item});
+            insertedLineItems.push({
+               id: lineItemResult.insertId,
+               ...item,
+               catalog_id: catalogId,
+               catalog_square_footage_per_unit: catalogSquareFootagePerUnit
+            });
          }
 
          await new Promise((resolve, reject) => {
@@ -1684,6 +1790,20 @@ class DbService{
                ]
             );
             orderId = orderResult.insertId;
+            await query(
+               `
+                  INSERT INTO order_material_usage (
+                     order_id,
+                     line_item_id,
+                     actual_installed_sqft,
+                     actual_material_sqft
+                  )
+                  SELECT ?, id, NULL, NULL
+                  FROM line_items
+                  WHERE quote_id = ? AND category = 'material';
+               `,
+               [orderId, quoteId]
+            );
          }
 
          await new Promise((resolve, reject) => {

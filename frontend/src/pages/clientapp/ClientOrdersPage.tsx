@@ -10,6 +10,7 @@ const currency = new Intl.NumberFormat(undefined, {
 
 const orderStatusLabels: Record<OrderStatus, string> = {
   scheduled: 'Scheduled',
+  in_progress: 'In progress',
   completed: 'Completed',
   cancelled: 'Cancelled',
 }
@@ -39,8 +40,9 @@ function ClientOrdersPage() {
                   {orderStatusLabels[order.status]}
                 </strong>
               </p>
-              <p>Installation date: {formatDate(order.install_date)}</p>
-              <p>Completion date: {formatDate(order.completion_date)}</p>
+              <p>Scheduled installation date: {formatDate(order.install_date)}</p>
+              <p>Actual installation date: {formatDate(order.actual_install_date)}</p>
+              <p>Project completion date: {formatDate(order.completion_date)}</p>
               <p>
                 Accepted quote v{order.quote.version_number} final estimated total:{' '}
                 {currency.format(getQuoteTotal(order.quote))}

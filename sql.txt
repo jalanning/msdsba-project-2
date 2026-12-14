@@ -151,6 +151,8 @@ CREATE TABLE line_items(
     id INT PRIMARY KEY AUTO_INCREMENT,
     quote_id INT NOT NULL,
     room_id INT,
+    catalog_id INT,
+    catalog_square_footage_per_unit DECIMAL(10,2),
     category ENUM('material', 'labor', 'other', 'discount') NOT NULL,
     description VARCHAR(200) NOT NULL,
     base_sqft DECIMAL(10,2),
@@ -170,8 +172,23 @@ CREATE TABLE line_items(
             (category = 'discount' AND unit_price <= 0 AND line_total <= 0)
             OR (category <> 'discount' AND unit_price > 0 AND line_total > 0)
         ),
+    CONSTRAINT chk_line_items_catalog_material
+        CHECK (
+            (
+                category = 'material'
+                AND catalog_id IS NOT NULL
+                AND catalog_square_footage_per_unit IS NOT NULL
+                AND catalog_square_footage_per_unit > 0
+            )
+            OR (
+                category <> 'material'
+                AND catalog_id IS NULL
+                AND catalog_square_footage_per_unit IS NULL
+            )
+        ),
     FOREIGN KEY(quote_id) REFERENCES quotes(id),
-    FOREIGN KEY(room_id) REFERENCES rooms(id)
+    FOREIGN KEY(room_id) REFERENCES rooms(id),
+    FOREIGN KEY(catalog_id) REFERENCES catalog(id)
 );
 
 -- Order status transitions are validated by the application.
@@ -179,9 +196,25 @@ CREATE TABLE orders(
    id INT PRIMARY KEY AUTO_INCREMENT,
    client_response_id INT,
    install_date DATETIME,
+   actual_install_date DATE,
    completion_date DATETIME,
+   completion_notes TEXT,
    status VARCHAR(50) NOT NULL DEFAULT 'scheduled',
    FOREIGN KEY(client_response_id) REFERENCES client_responses(id)
+);
+
+CREATE TABLE order_material_usage(
+   order_id INT NOT NULL,
+   line_item_id INT NOT NULL,
+   actual_installed_sqft DECIMAL(10,2),
+   actual_material_sqft DECIMAL(10,2),
+   PRIMARY KEY(order_id, line_item_id),
+   CONSTRAINT chk_order_material_usage_installed_sqft
+      CHECK (actual_installed_sqft IS NULL OR actual_installed_sqft >= 0),
+   CONSTRAINT chk_order_material_usage_material_sqft
+      CHECK (actual_material_sqft IS NULL OR actual_material_sqft >= 0),
+   FOREIGN KEY(order_id) REFERENCES orders(id),
+   FOREIGN KEY(line_item_id) REFERENCES line_items(id)
 );
 
 CREATE TABLE bills(

@@ -3,6 +3,8 @@ export type QuoteLineItemCategory = 'material' | 'labor' | 'other' | 'discount'
 export type QuoteLineItem = {
   id: number
   room_id: number | null
+  catalog_id?: number | null
+  catalog_square_footage_per_unit?: number | string | null
   category: QuoteLineItemCategory
   description: string
   base_sqft: number | string | null
