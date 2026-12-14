@@ -103,6 +103,312 @@ class DbService{
         return instance? instance: new DbService();
     }
 
+   async getDashboardBestCustomers(){
+      return queryPool(`
+         SELECT
+            CONCAT(c.firstname, ' ', c.lastname) AS Client,
+            COUNT(DISTINCT o.id) AS CompletedProjects,
+            SUM(p.amount) AS TotalAmountPaid
+         FROM clients c
+         JOIN requests r ON r.client_id = c.id
+         JOIN anna_request_responses ar ON ar.request_id = r.id
+         JOIN quotes q ON q.request_response_id = ar.id
+         JOIN client_responses cr ON cr.quote_id = q.id AND cr.response = 'accepted'
+         JOIN orders o ON o.client_response_id = cr.id AND o.status = 'completed'
+         JOIN bills b ON b.order_id = o.id AND b.status = 'paid'
+         JOIN payments p ON p.bill_id = b.id AND p.status = 'succeeded'
+         GROUP BY c.id, c.firstname, c.lastname
+         ORDER BY TotalAmountPaid DESC, Client;
+      `);
+   }
+
+   async getDashboardWindowShoppers(){
+      return queryPool(`
+         SELECT
+            CONCAT(c.firstname, ' ', c.lastname) AS Client,
+            COUNT(DISTINCT r.id) AS FlooringRequests
+         FROM clients c
+         JOIN requests r ON r.client_id = c.id
+         GROUP BY c.id, c.firstname, c.lastname
+         HAVING COUNT(DISTINCT r.id) >= 3
+            AND NOT EXISTS (
+               SELECT 1
+               FROM requests accepted_request
+               JOIN anna_request_responses accepted_ar ON accepted_ar.request_id = accepted_request.id
+               JOIN quotes accepted_q ON accepted_q.request_response_id = accepted_ar.id
+               JOIN client_responses accepted_cr
+                  ON accepted_cr.quote_id = accepted_q.id
+                  AND accepted_cr.response = 'accepted'
+               WHERE accepted_request.client_id = c.id
+            )
+         ORDER BY FlooringRequests DESC, Client;
+      `);
+   }
+
+   async getDashboardMonthlySales(year, month){
+      const monthStart = `${year}-${String(month).padStart(2, '0')}-01`;
+      return queryPool(`
+         SELECT
+            CONCAT(c.firstname, ' ', c.lastname) AS Client,
+            q.id AS QuoteNumber,
+            o.id AS ProjectNumber,
+            COALESCE(
+               GROUP_CONCAT(DISTINCT ca.product_name ORDER BY ca.product_name SEPARATOR ', '),
+               'Flooring installation'
+            ) AS FlooringProject,
+            DATE_FORMAT(cr.date, '%Y-%m-%d %H:%i') AS AcceptedDate,
+            q.final_estimated_total AS QuotedAmount,
+            DATE_FORMAT(q.installation_date, '%Y-%m-%d') AS ScheduledInstallationDate
+         FROM client_responses cr
+         JOIN quotes q ON q.id = cr.quote_id
+         JOIN anna_request_responses ar ON ar.id = q.request_response_id
+         JOIN requests r ON r.id = ar.request_id
+         JOIN clients c ON c.id = r.client_id
+         LEFT JOIN orders o ON o.client_response_id = cr.id
+         LEFT JOIN line_items li ON li.quote_id = q.id AND li.category = 'material'
+         LEFT JOIN catalog ca ON ca.id = li.catalog_id
+         WHERE cr.response = 'accepted'
+            AND cr.date >= ?
+            AND cr.date < DATE_ADD(?, INTERVAL 1 MONTH)
+         GROUP BY c.id, c.firstname, c.lastname, q.id, o.id,
+            cr.date, q.final_estimated_total, q.installation_date
+         ORDER BY cr.date DESC, q.id DESC;
+      `, [monthStart, monthStart]);
+   }
+
+   async getDashboardInactiveClients(){
+      return queryPool(`
+         SELECT
+            CONCAT(c.firstname, ' ', c.lastname) AS Client,
+            c.email AS Email
+         FROM clients c
+         WHERE NOT EXISTS (
+            SELECT 1 FROM requests r WHERE r.client_id = c.id
+         )
+         ORDER BY Client;
+      `);
+   }
+
+   async getDashboardLargestProjects(){
+      return queryPool(`
+         WITH completed_project_areas AS (
+            SELECT
+               o.id AS order_id,
+               o.client_response_id,
+               o.completion_date,
+               SUM(omu.actual_installed_sqft) AS total_installed_sqft
+            FROM orders o
+            JOIN order_material_usage omu ON omu.order_id = o.id
+            WHERE o.status = 'completed'
+            GROUP BY o.id, o.client_response_id, o.completion_date
+         )
+         SELECT
+            CONCAT(c.firstname, ' ', c.lastname) AS Client,
+            o.id AS ProjectNumber,
+            cpa.total_installed_sqft AS TotalSquareFootage,
+            DATE_FORMAT(o.completion_date, '%Y-%m-%d') AS CompletionDate,
+            q.final_estimated_total AS TotalProjectPrice
+         FROM completed_project_areas cpa
+         JOIN orders o ON o.id = cpa.order_id
+         JOIN client_responses cr ON cr.id = o.client_response_id
+         JOIN quotes q ON q.id = cr.quote_id
+         JOIN anna_request_responses ar ON ar.id = q.request_response_id
+         JOIN requests r ON r.id = ar.request_id
+         JOIN clients c ON c.id = r.client_id
+         WHERE cpa.total_installed_sqft = (
+            SELECT MAX(total_installed_sqft) FROM completed_project_areas
+         )
+         ORDER BY o.id;
+      `);
+   }
+
+   async getDashboardPopularMaterials(){
+      return queryPool(`
+         SELECT
+            c.product_name AS FlooringProduct,
+            COALESCE(SUM(omu.actual_installed_sqft), 0) AS TotalInstalledSquareFootage
+         FROM catalog c
+         LEFT JOIN line_items li
+            ON li.catalog_id = c.id
+            AND li.category = 'material'
+         LEFT JOIN order_material_usage omu ON omu.line_item_id = li.id
+         GROUP BY c.id, c.product_name
+         ORDER BY TotalInstalledSquareFootage DESC, FlooringProduct;
+      `);
+   }
+
+   async getDashboardMaterialCostAnalysis(){
+      return queryPool(`
+         SELECT
+            CONCAT(c.firstname, ' ', c.lastname) AS Client,
+            ca.product_name AS Product,
+            o.id AS ProjectNumber,
+            li.catalog_square_footage_per_unit * li.quantity AS EstimatedQuantity,
+            omu.actual_material_sqft AS ActualQuantityUsed,
+            ROUND(
+               (omu.actual_material_sqft
+                  - li.catalog_square_footage_per_unit * li.quantity)
+               / (li.catalog_square_footage_per_unit * li.quantity) * 100,
+               2
+            ) AS PercentageDifference,
+            ROUND(
+               (omu.actual_material_sqft
+                  - li.catalog_square_footage_per_unit * li.quantity)
+               * ca.unit_price / ca.square_footage_per_unit,
+               2
+            ) AS AdditionalMaterialCost
+         FROM clients c
+         JOIN requests r ON r.client_id = c.id
+         JOIN anna_request_responses ar ON ar.request_id = r.id
+         JOIN quotes q ON q.request_response_id = ar.id
+         JOIN client_responses cr ON cr.quote_id = q.id AND cr.response = 'accepted'
+         JOIN orders o ON o.client_response_id = cr.id AND o.status = 'completed'
+         JOIN line_items li ON li.quote_id = q.id AND li.category = 'material'
+         JOIN catalog ca ON ca.id = li.catalog_id
+         JOIN order_material_usage omu
+            ON omu.order_id = o.id AND omu.line_item_id = li.id
+         WHERE omu.actual_material_sqft
+            >= li.catalog_square_footage_per_unit * li.quantity * 1.10
+         ORDER BY PercentageDifference DESC, Client;
+      `);
+   }
+
+   async getDashboardOverdueBills(){
+      return queryPool(`
+         SELECT
+            CONCAT(c.firstname, ' ', c.lastname) AS Client,
+            b.id AS BillNumber,
+            DATE_FORMAT(b.issued_at, '%Y-%m-%d %H:%i') AS BillDate,
+            b.total AS AmountDue,
+            DATEDIFF(CURDATE(), DATE(b.issued_at)) AS DaysOutstanding
+         FROM bills b
+         JOIN orders o ON o.id = b.order_id
+         JOIN client_responses cr ON cr.id = o.client_response_id AND cr.response = 'accepted'
+         JOIN quotes q ON q.id = cr.quote_id
+         JOIN anna_request_responses ar ON ar.id = q.request_response_id
+         JOIN requests r ON r.id = ar.request_id
+         JOIN clients c ON c.id = r.client_id
+         WHERE b.status IN ('issued', 'disputed')
+            AND b.issued_at < DATE_SUB(NOW(), INTERVAL 7 DAY)
+            AND NOT EXISTS (
+               SELECT 1
+               FROM payments p
+               WHERE p.bill_id = b.id AND p.status = 'succeeded'
+            )
+         ORDER BY b.issued_at, b.id;
+      `);
+   }
+
+   async getDashboardProblemCustomers(){
+      return queryPool(`
+         WITH latestBillVersion AS (
+            SELECT MAX(version_number) AS version_number, order_id
+            FROM bills
+            GROUP BY order_id
+         ),
+         successfulPayments AS (
+            SELECT bill_id, MIN(paid_at) AS paid_at
+            FROM payments
+            WHERE status = 'succeeded'
+            GROUP BY bill_id
+         ),
+         billHistory AS (
+            SELECT
+               c.id AS client_id,
+               c.firstname,
+               c.lastname,
+               b.issued_at,
+               b.status,
+               sp.paid_at
+            FROM bills b
+            JOIN latestBillVersion lbv
+               ON lbv.order_id = b.order_id
+               AND lbv.version_number = b.version_number
+            JOIN orders o ON o.id = b.order_id
+            JOIN client_responses cr ON cr.id = o.client_response_id AND cr.response = 'accepted'
+            JOIN quotes q ON q.id = cr.quote_id
+            JOIN anna_request_responses ar ON ar.id = q.request_response_id
+            JOIN requests r ON r.id = ar.request_id
+            JOIN clients c ON c.id = r.client_id
+            LEFT JOIN successfulPayments sp ON sp.bill_id = b.id
+         )
+         SELECT
+            CONCAT(firstname, ' ', lastname) AS Client,
+            COUNT(*) AS OverdueBills
+         FROM billHistory
+         WHERE (
+            paid_at >= DATE_ADD(issued_at, INTERVAL 7 DAY)
+            OR (
+               paid_at IS NULL
+               AND status IN ('issued', 'disputed')
+               AND NOW() >= DATE_ADD(issued_at, INTERVAL 7 DAY)
+            )
+         )
+         GROUP BY client_id, firstname, lastname
+         HAVING COUNT(*) >= 2
+            AND SUM(
+               CASE
+                  WHEN paid_at >= DATE_ADD(issued_at, INTERVAL 7 DAY)
+                     AND paid_at <= DATE_ADD(issued_at, INTERVAL 14 DAY)
+                  THEN 1
+                  ELSE 0
+               END
+            ) = 0
+         ORDER BY OverdueBills DESC, Client;
+      `);
+   }
+
+   async getDashboardExcellentCustomers(){
+      return queryPool(`
+         WITH latestBillVersion AS (
+            SELECT MAX(version_number) AS version_number, order_id
+            FROM bills
+            GROUP BY order_id
+         ),
+         successfulPayments AS (
+            SELECT
+               bill_id,
+               MIN(paid_at) AS paid_at,
+               SUM(amount) AS amount_paid
+            FROM payments
+            WHERE status = 'succeeded'
+            GROUP BY bill_id
+         )
+         SELECT
+            CONCAT(c.firstname, ' ', c.lastname) AS Client,
+            COUNT(*) AS NumberOfBills,
+            SUM(sp.amount_paid) AS TotalAmountPaid,
+            ROUND(
+               AVG(TIMESTAMPDIFF(SECOND, b.issued_at, sp.paid_at) / 3600),
+               2
+            ) AS AveragePaymentTimeHours
+         FROM bills b
+         JOIN latestBillVersion lbv
+            ON lbv.order_id = b.order_id
+            AND lbv.version_number = b.version_number
+         JOIN orders o ON o.id = b.order_id
+         JOIN client_responses cr ON cr.id = o.client_response_id AND cr.response = 'accepted'
+         JOIN quotes q ON q.id = cr.quote_id
+         JOIN anna_request_responses ar ON ar.id = q.request_response_id
+         JOIN requests r ON r.id = ar.request_id
+         JOIN clients c ON c.id = r.client_id
+         LEFT JOIN successfulPayments sp ON sp.bill_id = b.id
+         GROUP BY c.id, c.firstname, c.lastname
+         HAVING COUNT(*) >= 1
+            AND COUNT(*) = SUM(
+               CASE
+                  WHEN b.status = 'paid'
+                     AND sp.paid_at IS NOT NULL
+                     AND sp.paid_at >= b.issued_at
+                     AND sp.paid_at <= DATE_ADD(b.issued_at, INTERVAL 24 HOUR)
+                  THEN 1
+                  ELSE 0
+               END
+            )
+         ORDER BY NumberOfBills DESC, Client;
+      `);
+   }
+
    async getLineItemsForQuoteIds(quoteIds){
       if (quoteIds.length === 0) {
          return new Map();

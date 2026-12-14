@@ -440,6 +440,51 @@ app.get('/api/orders', requireAuth, requireAdmin, (request, response) => {
         });
 });
 
+app.get('/api/admin/dashboard/:report', requireAuth, requireAdmin, async (request, response) => {
+    const db = dbService.getDbServiceInstance();
+    const reportQueries = {
+        'best-customers': () => db.getDashboardBestCustomers(),
+        'window-shoppers': () => db.getDashboardWindowShoppers(),
+        'monthly-sales': () => {
+            const year = request.query.year;
+            const month = request.query.month;
+            if (
+                typeof year !== 'string'
+                || !/^\d{4}$/.test(year)
+                || Number(year) < 1000
+                || Number(year) > 9998
+                || typeof month !== 'string'
+                || !/^(0?[1-9]|1[0-2])$/.test(month)
+            ) {
+                return null;
+            }
+            return db.getDashboardMonthlySales(Number(year), Number(month));
+        },
+        'inactive-clients': () => db.getDashboardInactiveClients(),
+        'largest-projects': () => db.getDashboardLargestProjects(),
+        'popular-materials': () => db.getDashboardPopularMaterials(),
+        'material-cost-analysis': () => db.getDashboardMaterialCostAnalysis(),
+        'overdue-bills': () => db.getDashboardOverdueBills(),
+        'problem-customers': () => db.getDashboardProblemCustomers(),
+        'excellent-customers': () => db.getDashboardExcellentCustomers(),
+    };
+    const runReport = reportQueries[request.params.report];
+    if (!runReport) {
+        return response.status(404).json({error: 'Dashboard report not found'});
+    }
+
+    try {
+        const data = await runReport();
+        if (data === null) {
+            return response.status(400).json({error: 'A valid month and year are required'});
+        }
+        response.json({data});
+    } catch (error) {
+        console.log(error);
+        response.status(500).json({error: 'Unable to load dashboard report'});
+    }
+});
+
 app.get('/api/bills', requireAuth, requireAdmin, (request, response) => {
     const db = dbService.getDbServiceInstance();
     db.getBills()

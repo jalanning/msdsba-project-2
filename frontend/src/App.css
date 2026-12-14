@@ -450,6 +450,112 @@ h1 span {
   font-size: 13px;
 }
 
+.dashboard-report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+  margin-top: 32px;
+}
+
+.dashboard-report {
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid #e8dfd3;
+  border-radius: 5px;
+  background: rgb(255 253 249 / 82%);
+}
+
+.dashboard-report h2 {
+  margin: 0;
+  color: #34291e;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.dashboard-report > p {
+  margin: 10px 0 16px;
+  color: #766b5f;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.dashboard-period-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.dashboard-period-form label {
+  display: grid;
+  gap: 6px;
+  color: #493d31;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dashboard-period-form select,
+.dashboard-period-form input {
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid #d8cdbf;
+  border-radius: 4px;
+  background: #fffefa;
+  color: #34291e;
+  font: inherit;
+}
+
+.dashboard-period-form select:focus-visible,
+.dashboard-period-form input:focus-visible {
+  border-color: #8d5d38;
+  outline: 3px solid rgb(141 93 56 / 18%);
+}
+
+.dashboard-period-form button {
+  min-height: 42px;
+  padding: 0 16px;
+  cursor: pointer;
+}
+
+.dashboard-period-form button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.dashboard-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e8dfd3;
+  border-radius: 4px;
+}
+
+.dashboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #493d31;
+  font-size: 12px;
+  text-align: left;
+}
+
+.dashboard-table th,
+.dashboard-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #eee6dc;
+  white-space: nowrap;
+}
+
+.dashboard-table th {
+  background: #f7f1e8;
+  color: #625649;
+  font-weight: 700;
+}
+
+.dashboard-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .billing-total {
   font-size: 18px;
   font-weight: 700;
