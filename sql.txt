@@ -1,11 +1,11 @@
 CREATE TABLE clients(
     id INT PRIMARY KEY AUTO_INCREMENT, 
-    email VARCHAR(50), 
-    password VARCHAR(255), 
-    firstname VARCHAR(50), 
-    lastname VARCHAR(50), 
-    credit_card_number VARCHAR(16), 
-    phone_number VARCHAR(50),
+    email VARCHAR(50) NOT NULL UNIQUE, 
+    password VARCHAR(255) NOT NULL, 
+    firstname VARCHAR(50) NOT NULL, 
+    lastname VARCHAR(50) NOT NULL, 
+    credit_card_number VARCHAR(16) NOT NULL, 
+    phone_number VARCHAR(50) NOT NULL,
     address VARCHAR(50), 
     signintime DATETIME,
     CONSTRAINT chk_credit_card_digits
@@ -17,19 +17,19 @@ CREATE TABLE requests(
     client_id INT NOT NULL,  
     budget FLOAT, 
     notes VARCHAR(400),
-    address VARCHAR(50),
+    address VARCHAR(50) NOT NULL,
     installation_date DATE, 
     FOREIGN KEY(client_id) REFERENCES clients(id)
 );
 
 CREATE TABLE floor_types(
     id INT PRIMARY KEY AUTO_INCREMENT,
-    type_name VARCHAR(50)
+    type_name VARCHAR(50) NOT NULL
 );
 
 CREATE TABLE manufacturers(
     id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(50)
+    name VARCHAR(50) NOT NULL
 );
 
 CREATE TABLE pricing_units(
@@ -925,8 +925,8 @@ SELECT
     CONCAT(c.firstname, ' ', c.lastname) AS Client,
     c.email AS Email
 FROM clients c
-WHERE NOT EXISTS (
-    SELECT 1 FROM requests r WHERE r.client_id = c.id
+WHERE c.id not in (
+    SELECT client_id from requests
 )
 ORDER BY Client;
 
