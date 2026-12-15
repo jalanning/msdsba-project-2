@@ -31,6 +31,58 @@ const connection = mysql.createPool({
      port: process.env.DB_PORT
 });
 
+/**
+ * Formats bound SQL parameter values safely for live terminal inspection,
+ * replacing binary Buffers and overly long strings with compact summaries.
+ */
+function formatSqlParam(value) {
+   if (Buffer.isBuffer(value)) {
+      return `<Buffer ${value.length} bytes>`;
+   }
+   if (typeof value === 'string' && value.length > 120) {
+      return `${value.slice(0, 117)}...`;
+   }
+   if (Array.isArray(value)) {
+      return value.map(formatSqlParam);
+   }
+   return value;
+}
+
+/**
+ * Logs SQL statements executed on a pooled connection when LOG_SQL=true.
+ * Attaches once per new physical connection so both pool.query() and
+ * manual getConnection() transactions are logged exactly once.
+ */
+function attachSqlLogger(pool) {
+   if (process.env.LOG_SQL !== 'true') {
+      return;
+   }
+   console.log('SQL query logging enabled (LOG_SQL=true)');
+   pool.on('connection', dbConn => {
+      const originalQuery = dbConn.query.bind(dbConn);
+      dbConn.query = function loggedQuery(...args) {
+         const first = args[0];
+         const rawSql = typeof first === 'string'
+            ? first
+            : (first && typeof first.sql === 'string' ? first.sql : '');
+         const rawValues = typeof first === 'string'
+            ? (Array.isArray(args[1]) ? args[1] : undefined)
+            : (first && Array.isArray(first.values) ? first.values : undefined);
+         if (rawSql) {
+            const compactSql = rawSql.replace(/\s+/g, ' ').trim();
+            const timestamp = new Date().toLocaleTimeString('en-US', { hour12: false });
+            const paramSuffix = rawValues && rawValues.length > 0
+               ? ` | params: ${JSON.stringify(formatSqlParam(rawValues))}`
+               : '';
+            console.log(`[SQL ${timestamp}] ${compactSql}${paramSuffix}`);
+         }
+         return originalQuery(...args);
+      };
+   });
+}
+
+attachSqlLogger(connection);
+
 function queryPool(sql, values = []) {
    return new Promise((resolve, reject) => {
       connection.query(sql, values, (err, results) => {
