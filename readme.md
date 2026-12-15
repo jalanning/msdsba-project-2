@@ -35,11 +35,17 @@ npm install
 ```
 
 ```
-cd backend
+cd Backend
 npm install
 ```
 
 ## Initialize the database
+
+First, run the following to create the database. The same action can also be done through the GUI options on the website, if preferred.
+```
+CREATE DATABASE annas_flooring;
+USE annas_flooring;
+```
 
 Copy the entirety of the sql.txt file and run it in the sql workbench portal.
 
@@ -60,13 +66,13 @@ npm run start
 
 ## Access the website
 
-The frontend should be launched by the node server at localhost:5173, naviagate there to use the website.
+The frontend should be launched by the node server at localhost:5173, navigate there to use the website.
 
 ## Test accounts
 For the Anna admin account, the username and hashed password are stored in environment variables
 
 From the example above:
-email: example@admin.com
+email: admin@example.com
 password: 123
 
 There are many test accounts provisioned by the software, but registering a user is also a good way to test using a client account.
